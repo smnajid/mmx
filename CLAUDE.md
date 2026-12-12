@@ -33,7 +33,6 @@ mmx-bootstrap → {adapter-in-rest, adapter-out-persistence, adapter-out-messagi
 - `mmx-application` holds the use cases (`port/in`), ports (`port/out`), and services. Business rules belong here.
 - REST controllers are thin. They implement the `*Api` interfaces that the OpenAPI Generator produces from `contracts/` (output goes to `target/generated-sources/` and is not committed). Controllers may depend only on `application.port.in` and `application.exception`.
 - `mmx-bootstrap` wires beans (`*ModuleConfiguration`), wraps use cases in transactions, owns `application*.yml`, and holds the Flyway migrations (`src/main/resources/db/migration/V*.sql`).
-- The package root is `com.mmx.order` in every module.
 - Identity comes from the `X-User-Id` header. The active `(LegalEntity, role)` is session state set via `POST /api/v1/session/scope`, never chosen per request. The exception is PM intake, which carries `legalEntityCode` in the request body.
 - To work on a change, go contract-first: `contracts/<feature>/openapi.yaml` → controller → use case → domain.
 
@@ -51,26 +50,15 @@ cd backend && mvn test -pl mmx-bootstrap -am -Dtest=HexagonalArchitectureTest -D
 Frontend (run from `frontend/`; Node version is in `.nvmrc`):
 
 ```bash
-npm start                 # ng serve on :4200 (prestart regenerates API types)
 npm test                  # Vitest via ng test (pretest regenerates API + widget types)
 npx ng test frontend --include='src/app/path/to/foo.spec.ts'   # single spec (project name required)
-npm run typecheck
 npm run verify:contracts  # generate:api + typecheck; run after any contract change
-npm run build:widget
 npm run e2e               # Cypress; the app must already be running
 ```
 
 Never hand-edit the generated TS types (`src/app/core/api/generated/`, `projects/order-creation-widget/src/lib/generated/`). Regenerate them with `npm run generate:api`.
 
 Specs: `openspec validate && openspec status --json`.
-
-Local stacks:
-
-```bash
-./mmx-start.sh                         # docker compose (Postgres :5432, Redpanda) + backend + frontend
-./mmx-cross-org-start.sh [--frontend]  # two deployments: LODH hub :8080 + CGEG client :8082 + identity stub :8090
-./scripts/cross-org-smoke.sh           # end-to-end cross-org order flow check
-```
 
 ## Gotchas
 
