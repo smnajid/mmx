@@ -2,7 +2,10 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { userHeaders as buildUserHeaders } from './user-api-headers';
 import { Observable } from 'rxjs';
+import { OrderStatus } from '../models/order-status.enum';
+import { OrderType } from '../models/order-type.enum';
 import {
+  ClientOrderSummary,
   OrderSummary,
   OrderDetails,
   ReceiveOrderRequest,
@@ -26,6 +29,13 @@ export interface PageParams {
   size?: number;
   /** Received queues only (GET .../term|oncall/received). */
   receivedView?: ReceivedListView;
+}
+
+export interface ClientOrderParams {
+  orderType: OrderType;
+  status?: OrderStatus[];
+  page?: number;
+  size?: number;
 }
 
 const BASE_URL = '/api/v1/orders';
@@ -62,6 +72,28 @@ export class OrderApiService {
       `${BASE_URL}/oncall/received`,
       { headers: buildUserHeaders(traderId), params: this.pageParams(params) }
     );
+  }
+
+  // ── Client representative: own client-side orders ───────────────────────────
+
+  listClientOrders(
+    userId: string,
+    params: ClientOrderParams
+  ): Observable<PagedResponse<ClientOrderSummary>> {
+    let httpParams = new HttpParams().set('orderType', params.orderType);
+    for (const status of params.status ?? []) {
+      httpParams = httpParams.append('status', status);
+    }
+    if (params.page !== undefined) {
+      httpParams = httpParams.set('page', params.page.toString());
+    }
+    if (params.size !== undefined) {
+      httpParams = httpParams.set('size', params.size.toString());
+    }
+    return this.http.get<PagedResponse<ClientOrderSummary>>(`${BASE_URL}/client`, {
+      headers: buildUserHeaders(userId),
+      params: httpParams,
+    });
   }
 
   // ── Endpoint 4: Get Order Details ────────────────────────────────────────────

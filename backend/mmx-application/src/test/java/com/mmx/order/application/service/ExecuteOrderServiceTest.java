@@ -37,6 +37,9 @@ import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
 import com.mmx.order.domain.model.TraderId;
 import org.junit.jupiter.api.BeforeEach;
+import com.mmx.order.application.port.in.ScopeContext;
+import com.mmx.order.application.port.out.ScopeContextProvider;
+import com.mmx.order.domain.model.Role;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -105,6 +108,14 @@ class ExecuteOrderServiceTest {
 
     private final OrderAgainstInstitutionPolicy institutionPolicy = new OrderAgainstInstitutionPolicy();
 
+    @Mock
+    ScopeContextProvider scopeContextProvider;
+
+    private static final ScopeContext TRADER_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("LOC"), Role.TRADER);
+    private static final ScopeContext CLIENT_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("PAR"), Role.CLIENT_REPRESENTATIVE);
+
     @InjectMocks
     ExecuteOrderService subject;
 
@@ -116,6 +127,7 @@ class ExecuteOrderServiceTest {
 
     @BeforeEach
     void freezeClock() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(TRADER_SCOPE);
         when(clock.now()).thenReturn(FIXED_NOW);
         when(clock.today()).thenReturn(TODAY);
         when(institutionRepository.existsAny()).thenReturn(true);
@@ -134,7 +146,8 @@ class ExecuteOrderServiceTest {
                         executionHandoffOutbox,
                         new RoutedOrderOutcomePropagationService(orderRepository, referenceGenerator),
                         routingOutcomeOutbox,
-                        routedPairLocalityResolver);
+                        routedPairLocalityResolver,
+                        scopeContextProvider);
     }
 
     @Test
@@ -741,5 +754,18 @@ class ExecuteOrderServiceTest {
                 null,
                 Tenor._3M, null, null, "HSBC-01", "BankCo International",
                 TODAY);
+    }
+
+    @Test
+    void execute_asClientRepresentative_isForbidden() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(CLIENT_SCOPE);
+
+        assertThatThrownBy(
+                        () ->
+                                subject.execute(
+                                        new ExecuteOrderCommand(
+                                                java.util.UUID.randomUUID(), TRADER_A, new BigDecimal("3.5"))))
+                .isInstanceOf(com.mmx.order.domain.exception.UnauthorizedUserException.class);
+        verifyNoInteractions(orderRepository);
     }
 }

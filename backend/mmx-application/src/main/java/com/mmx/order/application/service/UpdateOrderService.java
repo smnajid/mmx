@@ -7,6 +7,7 @@ import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.ManagedCurrencyRepository;
 import com.mmx.order.application.port.out.OpenPositionPort;
 import com.mmx.order.application.port.out.OrderRepository;
+import com.mmx.order.application.port.out.ScopeContextProvider;
 import com.mmx.order.domain.exception.InvalidOrderException;
 import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.model.MoneyMarketOrder;
@@ -27,23 +28,27 @@ public final class UpdateOrderService implements UpdateAssignedOrderUseCase {
     private final OrderAgainstCurrencyPolicy currencyPolicy;
     private final AuditLogger auditLogger;
     private final Clock clock;
+    private final ScopeContextProvider scopeContextProvider;
 
     public UpdateOrderService(
             OrderRepository orderRepository,
             ManagedCurrencyRepository managedCurrencyRepository,
             OpenPositionPort openPositionPort,
             AuditLogger auditLogger,
-            Clock clock) {
+            Clock clock,
+            ScopeContextProvider scopeContextProvider) {
         this.orderRepository = orderRepository;
         this.managedCurrencyRepository = managedCurrencyRepository;
         this.openPositionPort = openPositionPort;
         this.currencyPolicy = new OrderAgainstCurrencyPolicy();
         this.auditLogger = auditLogger;
         this.clock = clock;
+        this.scopeContextProvider = scopeContextProvider;
     }
 
     @Override
     public MoneyMarketOrder update(UpdateOrderCommand command) {
+        DeskRoleGuard.requireTrader(scopeContextProvider.requireActiveScope());
         validate(command);
         MoneyMarketOrder order =
                 orderRepository.findById(command.orderId()).orElseThrow(() -> new OrderNotFoundException(command.orderId()));

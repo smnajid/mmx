@@ -28,6 +28,8 @@ export type UpdateOrderRequest = Schemas['UpdateOrderRequest'];
 export type ExecuteOrderRequest = Schemas['ExecuteOrderRequest'];
 export type RejectOrderRequest = Schemas['RejectOrderRequest'];
 export type OrderSummary = WithAppOrderEnums<Schemas['OrderSummaryResponse']>;
+/** Client order list row; `executedRate` / `rejectionReason` come from the contract's summary. */
+export type ClientOrderSummary = OrderSummary;
 export type OrderDetails = WithAppOrderEnums<Schemas['OrderDetailsResponse']>;
 export type ErrorDetail = Schemas['FieldError'];
 export type ApiError = Schemas['ErrorResponse'];

@@ -23,9 +23,9 @@ jobs:
           cache: maven
       - name: OpenSpec validate (spec-code parity gate)
         run: npx -y @fission-ai/openspec@1.13.0 validate --all --strict
-      - name: Fast tests (no containers)
+      - name: Fast + architecture tests (no containers)
         working-directory: backend
-        run: mvn -B -ntp test -Dgroups=fast
+        run: mvn -B -ntp test -Dgroups='fast|architecture'
 
   integration:
     name: Integration tests (Testcontainers PostgreSQL)
@@ -46,7 +46,6 @@ jobs:
     name: E2E tests (Testcontainers Kafka)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

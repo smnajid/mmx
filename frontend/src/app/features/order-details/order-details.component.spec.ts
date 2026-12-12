@@ -45,6 +45,7 @@ function stubDetails(overrides: Partial<OrderDetails> = {}): OrderDetails {
 describe('OrderDetailsComponent', () => {
   let fixture: ComponentFixture<OrderDetailsComponent>;
 
+  const scopeRole = signal<'TRADER' | 'CLIENT_REPRESENTATIVE'>('TRADER');
   const getOrderDetails = vi.fn();
   const executeOrder = vi.fn();
   const listTermCounterparties = vi.fn();
@@ -70,6 +71,7 @@ describe('OrderDetailsComponent', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    scopeRole.set('TRADER');
     listTermCounterparties.mockReturnValue(
       of({
         counterparties: [
@@ -114,6 +116,7 @@ describe('OrderDetailsComponent', () => {
           useValue: {
             traderId: signal('trader-self'),
             activeScope: signal({ legalEntityCode: 'LOC', role: 'TRADER' }),
+            isClientRepresentative: () => scopeRole() === 'CLIENT_REPRESENTATIVE',
           },
         },
         {
@@ -141,6 +144,35 @@ describe('OrderDetailsComponent', () => {
 
     const back = fixture.nativeElement.querySelector('.crumb a') as HTMLAnchorElement | null;
     expect(back?.getAttribute('href')).toContain('/term/assigned');
+  });
+
+  it('client representative sees a read-only order: no trader actions, back link to /client/orders', async () => {
+    scopeRole.set('CLIENT_REPRESENTATIVE');
+    getOrderDetails.mockReturnValue(
+      of(
+        stubDetails({
+          status: OrderStatus.ASSIGNED,
+          assignedTraderId: 'trader-self',
+          counterparty: 'QNB',
+          institutionCode: 'QNB-01',
+        }),
+      ),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('MMX-DTLS-UNIT');
+    expect(el.querySelector('.actions')).toBeNull();
+    expect(el.querySelector('mmx-order-update-form')).toBeNull();
+    expect(el.querySelector('mmx-order-execution-form')).toBeNull();
+    expect(el.textContent).not.toContain('Assign to me');
+    expect(el.textContent).not.toContain('Cancel order');
+    expect(el.textContent).not.toContain('Reject');
+    const back = el.querySelector('.crumb a') as HTMLAnchorElement;
+    expect(back.getAttribute('href')).toBe('/client/orders');
+    expect(back.textContent).toContain('Orders');
   });
 
   it('shows receive-phase actions for RECEIVED', async () => {

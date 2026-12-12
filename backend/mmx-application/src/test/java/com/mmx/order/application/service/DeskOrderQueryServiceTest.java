@@ -52,6 +52,7 @@ class DeskOrderQueryServiceTest {
     private static final TraderId TRADER_B = new TraderId("trader-b");
     private static final LegalEntityCode LOC = new LegalEntityCode("LOC");
     private static final ScopeContext LOC_TRADER = new ScopeContext(LOC, Role.TRADER);
+    private static final ScopeContext PAR_CLIENT = new ScopeContext(new LegalEntityCode("PAR"), Role.CLIENT_REPRESENTATIVE);
 
     @Mock
     OrderRepository orderRepository;
@@ -267,5 +268,31 @@ class DeskOrderQueryServiceTest {
                 null,
                 NoticePeriod._24H, null, "BNKCO", "BankCo",
                 TODAY);
+    }
+
+    @Test
+    void deskQueueReads_asClientRepresentative_areForbidden() {
+        org.assertj.core.api.ThrowableAssert.ThrowingCallable[] reads = {
+            () -> subject.listReceivedTermOrders(PAR_CLIENT, 0, 20, ReceivedListView.ALL),
+            () -> subject.listReceivedOnCallOrders(PAR_CLIENT, 0, 20, ReceivedListView.ALL),
+            () -> subject.listAssignedTermOrders(PAR_CLIENT, 0, 20),
+            () -> subject.listAssignedOnCallOrders(PAR_CLIENT, 0, 20),
+            () -> subject.listAssignedOrders(PAR_CLIENT, TRADER_A, 0, 20),
+            () -> subject.listExecutedTermOrders(PAR_CLIENT, 0, 20),
+            () -> subject.listExecutedOnCallOrders(PAR_CLIENT, 0, 20),
+        };
+        for (var read : reads) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(read)
+                    .isInstanceOf(com.mmx.order.domain.exception.UnauthorizedUserException.class);
+        }
+    }
+
+    @Test
+    void getOrderDetails_asClientRepresentative_staysAllowedAndEntityScoped() {
+        MoneyMarketOrder own = newTermReceived("T-own");
+        when(orderRepository.findById(own.getId())).thenReturn(Optional.of(own));
+
+        assertThat(subject.getOrderDetails(new ScopeContext(own.getLegalEntityCode(), Role.CLIENT_REPRESENTATIVE), own.getId()))
+                .contains(own);
     }
 }

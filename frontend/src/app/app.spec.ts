@@ -4,7 +4,14 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
-import { TraderContextService } from './core/trader/trader-context.service';
+import { TraderContextService, type UserScope } from './core/trader/trader-context.service';
+
+const TRADER: UserScope = { legalEntityCode: 'LOC', role: 'TRADER' };
+const CLIENT_REP: UserScope = { legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' };
+
+function scopesBody(active: UserScope) {
+  return { heldScopes: [TRADER, CLIENT_REP], activeScope: active };
+}
 
 describe('App', () => {
   let httpMock: HttpTestingController;
@@ -25,15 +32,23 @@ describe('App', () => {
 
   afterEach(() => {
     httpMock.match(() => true).forEach((req) => {
-      if (!req.cancelled) {
+      if (req.cancelled) {
+        return;
+      }
+      if (req.request.url === '/api/v1/session/scopes') {
+        req.flush(scopesBody(TRADER));
+      } else {
         req.flush({ content: [], totalElements: 0, page: 0, size: 20 });
       }
     });
     TestBed.resetTestingModule();
   });
 
-  function createFixture(): ComponentFixture<App> {
+  /** Creates the shell and answers its start-up scopes load with the given active scope. */
+  function createFixture(active: UserScope = TRADER): ComponentFixture<App> {
     const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    httpMock.expectOne('/api/v1/session/scopes').flush(scopesBody(active));
     fixture.detectChanges();
     return fixture;
   }
@@ -60,36 +75,99 @@ describe('App', () => {
     expect(links[1].getAttribute('href')).toContain('/settings');
   });
 
-  it('hides Desk entry for ClientRepresentative', async () => {
-    const user = TestBed.inject(TraderContextService);
-    user.bindActiveScope({ legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' });
+  it('loads held scopes on start and lists them in the switcher', async () => {
     const fixture = createFixture();
     await fixture.whenStable();
-    const links = fixture.nativeElement.querySelectorAll('.header-link');
-    expect(links.length).toBe(1);
-    expect(links[0].textContent?.trim()).toBe('Settings');
+    fixture.detectChanges();
+    const options = fixture.nativeElement.querySelectorAll(
+      '[data-testid="scope-switcher"] option',
+    ) as NodeListOf<HTMLOptionElement>;
+    expect(Array.from(options).map((o) => o.value)).toEqual([
+      'LOC:TRADER',
+      'PAR:CLIENT_REPRESENTATIVE',
+    ]);
   });
 
-  it('redirects ClientRepresentative from desk route to Settings', async () => {
-    const user = TestBed.inject(TraderContextService);
-    user.bindActiveScope({ legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' });
+  it('reloads scopes when the user id changes on blur', async () => {
     const fixture = createFixture();
+    const input = fixture.nativeElement.querySelector(
+      '[data-testid="user-id-input"]',
+    ) as HTMLInputElement;
+    input.value = 'bob';
+    input.dispatchEvent(new Event('blur'));
+    const req = httpMock.expectOne('/api/v1/session/scopes');
+    expect(req.request.headers.get('X-User-Id')).toBe('bob');
+    req.flush(scopesBody(TRADER));
+  });
+
+  it('does not reload scopes when the user id is unchanged on blur', async () => {
+    const fixture = createFixture();
+    const input = fixture.nativeElement.querySelector(
+      '[data-testid="user-id-input"]',
+    ) as HTMLInputElement;
+    input.dispatchEvent(new Event('blur'));
+    httpMock.expectNone('/api/v1/session/scopes');
+  });
+
+  it('shows Orders and Settings, and no Desk, for ClientRepresentative', async () => {
+    const fixture = createFixture(CLIENT_REP);
+    await fixture.whenStable();
+    const links = fixture.nativeElement.querySelectorAll('.header-link');
+    expect(links.length).toBe(2);
+    expect(links[0].textContent?.trim()).toBe('Orders');
+    expect(links[0].getAttribute('href')).toContain('/client/orders');
+    expect(links[1].textContent?.trim()).toBe('Settings');
+  });
+
+  it('marks Orders active on /client/orders and on an order opened from it', async () => {
+    const fixture = createFixture(CLIENT_REP);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/client/orders');
+    fixture.detectChanges();
+    let links = fixture.nativeElement.querySelectorAll('.header-link');
+    expect(links[0].classList.contains('active')).toBe(true);
+    await router.navigateByUrl('/orders/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+    fixture.detectChanges();
+    links = fixture.nativeElement.querySelectorAll('.header-link');
+    expect(links[0].classList.contains('active')).toBe(true);
+    expect(links[1].classList.contains('active')).toBe(false);
+  });
+
+  it('redirects ClientRepresentative from desk route to /client/orders', async () => {
+    const fixture = createFixture(CLIENT_REP);
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/term/received');
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(router.url).toContain('/settings');
+    expect(router.url).toContain('/client/orders');
   });
 
-  it('redirects ClientRepresentative from oncall desk route to Settings', async () => {
-    const user = TestBed.inject(TraderContextService);
-    user.bindActiveScope({ legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' });
-    const fixture = createFixture();
+  it('redirects ClientRepresentative from oncall desk route to /client/orders', async () => {
+    const fixture = createFixture(CLIENT_REP);
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/oncall/assigned');
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(router.url).toContain('/settings');
+    expect(router.url).toContain('/client/orders');
+  });
+
+  it('moves a cached-Trader session off the desk when the server says ClientRepresentative', async () => {
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    fixture.detectChanges();
+    await router.navigateByUrl('/oncall/received');
+    httpMock.expectOne('/api/v1/session/scopes').flush(scopesBody(CLIENT_REP));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.url).toContain('/client/orders');
+  });
+
+  it('redirects a Trader from /client/orders to the desk', async () => {
+    const fixture = createFixture();
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/client/orders');
+    await fixture.whenStable();
+    expect(router.url).toContain('/oncall/received');
   });
 
   it('shows Desk link on settings route', async () => {
@@ -178,7 +256,18 @@ describe('App', () => {
   });
 
   describe('scope switcher', () => {
-    it('re-scopes to a held scope and navigates to Settings for ClientRepresentative', async () => {
+    it('shows the server active scope as selected when options arrive after the value', async () => {
+      const fixture = createFixture(CLIENT_REP);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const select = fixture.nativeElement.querySelector(
+        '[data-testid="scope-switcher"]',
+      ) as HTMLSelectElement;
+      expect(select.value).toBe('PAR:CLIENT_REPRESENTATIVE');
+      expect(select.selectedOptions[0].value).toBe('PAR:CLIENT_REPRESENTATIVE');
+    });
+
+    it('re-scopes to a held scope and navigates to /client/orders for ClientRepresentative', async () => {
       const user = TestBed.inject(TraderContextService);
       const fixture = createFixture();
       const router = TestBed.inject(Router);
@@ -206,13 +295,12 @@ describe('App', () => {
         legalEntityCode: 'PAR',
         role: 'CLIENT_REPRESENTATIVE',
       });
-      expect(router.url).toContain('/settings');
+      expect(router.url).toContain('/client/orders');
     });
 
     it('re-scopes to another held Trader scope without leaving desk', async () => {
       const user = TestBed.inject(TraderContextService);
-      user.bindActiveScope({ legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' });
-      const fixture = createFixture();
+      const fixture = createFixture(CLIENT_REP);
       const router = TestBed.inject(Router);
       await router.navigateByUrl('/settings/currencies');
       fixture.detectChanges();

@@ -25,6 +25,9 @@ import com.mmx.order.domain.model.Tenor;
 import com.mmx.order.domain.model.TraderId;
 import com.mmx.order.domain.policy.OrderAgainstInstitutionPolicy;
 import org.junit.jupiter.api.BeforeEach;
+import com.mmx.order.application.port.in.ScopeContext;
+import com.mmx.order.application.port.out.ScopeContextProvider;
+import com.mmx.order.domain.model.Role;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,10 +82,19 @@ class ExecuteOrderServiceRateOnlyTest {
     @Mock
     ExecutionHandoffOutbox executionHandoffOutbox;
 
+    @Mock
+    ScopeContextProvider scopeContextProvider;
+
+    private static final ScopeContext TRADER_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("LOC"), Role.TRADER);
+    private static final ScopeContext CLIENT_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("PAR"), Role.CLIENT_REPRESENTATIVE);
+
     ExecuteOrderService subject;
 
     @BeforeEach
     void setUp() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(TRADER_SCOPE);
         when(clock.now()).thenReturn(FIXED_NOW);
         when(clock.today()).thenReturn(TODAY);
         when(institutionRepository.existsAny()).thenReturn(true);
@@ -101,7 +113,8 @@ class ExecuteOrderServiceRateOnlyTest {
                         executionHandoffOutbox,
                         new RoutedOrderOutcomePropagationService(orderRepository, referenceGenerator),
                         org.mockito.Mockito.mock(RoutingOutcomeOutbox.class),
-                        code -> HubLocality.LOCAL);
+                        code -> HubLocality.LOCAL,
+                        scopeContextProvider);
     }
 
     @Test

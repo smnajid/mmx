@@ -93,6 +93,8 @@ class OrderLifecycleControllerTest {
                                         cancelOrderUseCase,
                                         rejectOrderUseCase,
                                         updateAssignedOrderUseCase,
+                                        org.mockito.Mockito.mock(
+                                                com.mmx.order.application.port.in.ClientOrderQueries.class),
                                         mapper))
                         .setValidator(validator)
                         .setControllerAdvice(new GlobalExceptionHandler())

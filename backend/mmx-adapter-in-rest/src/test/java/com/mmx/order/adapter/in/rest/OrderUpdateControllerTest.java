@@ -89,6 +89,8 @@ class OrderUpdateControllerTest {
                                         cancelOrderUseCase,
                                         rejectOrderUseCase,
                                         updateAssignedOrderUseCase,
+                                        org.mockito.Mockito.mock(
+                                                com.mmx.order.application.port.in.ClientOrderQueries.class),
                                         mapper))
                         .setControllerAdvice(new GlobalExceptionHandler())
                         .build();

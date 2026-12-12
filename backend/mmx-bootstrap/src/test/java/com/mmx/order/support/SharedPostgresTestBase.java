@@ -43,7 +43,7 @@ public abstract class SharedPostgresTestBase {
     @Autowired(required = false)
     private List<ApplicationRunner> seeders = List.of();
 
-    protected static PostgreSQLContainer<?> postgres() {
+    public static PostgreSQLContainer<?> postgres() {
         return POSTGRES;
     }
 

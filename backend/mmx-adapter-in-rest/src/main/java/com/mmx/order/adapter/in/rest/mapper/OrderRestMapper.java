@@ -65,6 +65,10 @@ public class OrderRestMapper {
                         .createdAt(OffsetDateTime.ofInstant(order.getCreatedAt(), UTC));
         summary.setCounterparty(order.getCounterparty());
         summary.setInstitutionCode(order.getInstitutionCode());
+        if (order.getExecutionDetails() != null) {
+            summary.setExecutedRate(order.getExecutionDetails().executedRate().doubleValue());
+        }
+        summary.setRejectionReason(order.getRejectionReason());
         if (order.getStatus() == com.mmx.order.domain.model.OrderStatus.EXECUTED
                 && order.getHandoffStatus() != null) {
             summary.setHandoffStatus(HandoffStatus.fromValue(order.getHandoffStatus().name()));

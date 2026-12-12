@@ -44,15 +44,19 @@ _Avoid_: user (alone — too generic), operator.
 What an MMXUser may do on the LegalEntity they are scoped to. V1 roles: **Trader** or **ClientRepresentative**.
 
 **Entity scope of a session**:
-A session is bound to exactly **one active scope** `(LegalEntity, role)`, chosen at login from the user's allowed scopes. Every request is authorised and filtered against that one active scope — the server never accepts a free per-request entity choice. A user with multiple scopes may **switch** active scope within the session via a re-scope (the server re-validates the user holds the requested `(LegalEntity, role)` and rebinds the session); this is not a full re-authentication.
+A session is bound to exactly **one active scope** `(LegalEntity, role)`, chosen at login from the user's allowed scopes. Every request is authorised and filtered against that one active scope — the server never accepts a free per-request entity choice. A session's **held scopes** are only those on this deployment's Organisation; scopes of another Organisation's LegalEntities are ignored (default = first held scope by legalEntityCode, role; a foreign-Organisation re-scope is refused 403). A user with multiple scopes may **switch** active scope within the session via a re-scope (the server re-validates the user holds the requested `(LegalEntity, role)` and rebinds the session); this is not a full re-authentication.
 
 **Trader**:
 Role for an MMXUser who operates the desk — assigns, updates, executes, cancels, rejects orders. Only meaningful on a **TradingHub**. Carried on requests as `X-User-Id` with role Trader. (Was the single user type in V0, identified by `X-Trader-Id`.)
 _Avoid_: user, operator (too generic).
 
 **ClientRepresentative**:
-Role for an MMXUser who represents a **TradingClient**. Sees **Settings** only — never the Desk. **Settings scope:** **onboard** institutions chosen from its **granted institutions** and maintain their **counterparty accounts**; enable/disable tenors/notice periods per `(onboarded institution, currency)`, within what the hub granted; read-only view of currencies (fetched from the connected hub) and of rates for its onboarded institutions. Cannot edit managed currencies, upload term rates, manage on-call curves, or onboard an institution the hub has not granted.
+Role for an MMXUser who represents a **TradingClient**. Never sees the Desk; sees **Settings** and the **Client order view**. **Settings scope:** **onboard** institutions chosen from its **granted institutions** and maintain their **counterparty accounts**; enable/disable tenors/notice periods per `(onboarded institution, currency)`, within what the hub granted; read-only view of currencies (fetched from the connected hub) and of rates for its onboarded institutions. Cannot edit managed currencies, upload term rates, manage on-call curves, or onboard an institution the hub has not granted.
 _Avoid_: client user, settings user, onboarding officer.
+
+**Client order view**:
+Read-only list (and order detail) of the **client-side orders** of the active TradingClient scope, shown to a ClientRepresentative at `/client/orders` instead of the Desk; newest first, filterable by status, per OrderType. Shows the executed rate and rejection reason once the hub outcome is back. A Trader scope is refused (403).
+_Avoid_: client desk, client queue (the client has no desk).
 
 **Assignment**:
 Link between one Trader and one order. Cleared on unassign (returns to Received).

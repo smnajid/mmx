@@ -39,6 +39,8 @@ mmx-bootstrap → {adapter-in-rest, adapter-out-persistence, adapter-out-messagi
 
 ## Commands
 
+Multi-agent delivery: `/orchestrate <change | "description">` (playbook in `.claude/skills/orchestrate/`); launching the app: `run-mmx` skill.
+
 Backend test loops: use the map in AGENTS.md. Other backend commands:
 
 ```bash
@@ -72,7 +74,7 @@ Local stacks:
 
 ## Gotchas
 
-- Desk/settings default scope depends on resolution order. Scripts and tests must pin the scope with `POST /api/v1/session/scope`.
+- Default scope is deterministic: the user's first scope on this deployment's Organisation, ordered by legalEntityCode then role (none → 403). Scripts and tests that need any other scope must still pin it with `POST /api/v1/session/scope`.
 - Client-role Spring context tests must **not** activate the `rest-test` profile, because its seeders assume a hub. They should also disable `mmx.backoffice.outbox.relay-enabled` and `mmx.oncall.outbox.relay-enabled`; otherwise the relay polls race Flyway's clean+migrate.
 - `oncall` (URL), `ON-CALL` (UI), and `ON_CALL` (enum) are the same concept. Don't "fix" the drift.
 - `GlobalAccountsController` has no contract yet; it is a POC surface. Any material change to it needs a new contract under `contracts/`.

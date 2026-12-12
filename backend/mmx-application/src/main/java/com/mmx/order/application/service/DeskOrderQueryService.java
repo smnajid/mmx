@@ -45,6 +45,7 @@ public final class DeskOrderQueryService implements DeskOrderQueries {
 
     private OrderPage listReceivedByWorkspace(
             ScopeContext scope, OrderType orderType, int page, int size, ReceivedListView receivedView) {
+        DeskRoleGuard.requireTrader(scope);
         if (page < 0) {
             throw new IllegalArgumentException("page must be non-negative");
         }
@@ -82,6 +83,7 @@ public final class DeskOrderQueryService implements DeskOrderQueries {
 
     @Override
     public OrderPage listAssignedOrders(ScopeContext scope, TraderId traderId, int page, int size) {
+        DeskRoleGuard.requireTrader(scope);
         List<MoneyMarketOrder> all =
                 orderRepository.findByAssignedTraderIdAndStatus(
                         scope.legalEntityCode(), traderId, OrderStatus.ASSIGNED);
@@ -90,6 +92,7 @@ public final class DeskOrderQueryService implements DeskOrderQueries {
 
     @Override
     public OrderPage listAssignedTermOrders(ScopeContext scope, int page, int size) {
+        DeskRoleGuard.requireTrader(scope);
         List<MoneyMarketOrder> all =
                 orderRepository.findByStatusAndOrderType(
                         scope.legalEntityCode(), OrderStatus.ASSIGNED, OrderType.TERM);
@@ -98,6 +101,7 @@ public final class DeskOrderQueryService implements DeskOrderQueries {
 
     @Override
     public OrderPage listAssignedOnCallOrders(ScopeContext scope, int page, int size) {
+        DeskRoleGuard.requireTrader(scope);
         List<MoneyMarketOrder> all =
                 orderRepository.findByStatusAndOrderType(
                         scope.legalEntityCode(), OrderStatus.ASSIGNED, OrderType.ON_CALL);
@@ -106,6 +110,7 @@ public final class DeskOrderQueryService implements DeskOrderQueries {
 
     @Override
     public OrderPage listExecutedTermOrders(ScopeContext scope, int page, int size) {
+        DeskRoleGuard.requireTrader(scope);
         List<MoneyMarketOrder> all =
                 orderRepository.findByStatusAndOrderType(
                         scope.legalEntityCode(), OrderStatus.EXECUTED, OrderType.TERM);
@@ -114,6 +119,7 @@ public final class DeskOrderQueryService implements DeskOrderQueries {
 
     @Override
     public OrderPage listExecutedOnCallOrders(ScopeContext scope, int page, int size) {
+        DeskRoleGuard.requireTrader(scope);
         List<MoneyMarketOrder> all =
                 orderRepository.findByStatusAndOrderType(
                         scope.legalEntityCode(), OrderStatus.EXECUTED, OrderType.ON_CALL);

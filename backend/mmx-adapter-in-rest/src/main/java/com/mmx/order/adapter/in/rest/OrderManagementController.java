@@ -11,6 +11,7 @@ import com.mmx.order.application.command.AssignOrderCommand;
 import com.mmx.order.application.command.UnassignOrderCommand;
 import com.mmx.order.application.port.in.AssignOrderUseCase;
 import com.mmx.order.application.port.in.CancelOrderUseCase;
+import com.mmx.order.application.port.in.ClientOrderQueries;
 import com.mmx.order.application.port.in.DeskOrderQueries;
 import com.mmx.order.application.port.in.ExecuteOrderUseCase;
 import com.mmx.order.application.port.in.RejectOrderUseCase;
@@ -20,6 +21,8 @@ import com.mmx.order.application.port.in.UnassignOrderUseCase;
 import com.mmx.order.application.port.in.UpdateAssignedOrderUseCase;
 import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.model.MmxUserId;
+import com.mmx.order.domain.model.OrderStatus;
+import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.ReceivedListView;
 import com.mmx.order.domain.model.TraderId;
 import org.springframework.http.MediaType;
@@ -33,7 +36,10 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 
 /**
@@ -51,6 +57,7 @@ public class OrderManagementController implements OrdersApi {
     private final CancelOrderUseCase cancelOrderUseCase;
     private final RejectOrderUseCase rejectOrderUseCase;
     private final UpdateAssignedOrderUseCase updateAssignedOrderUseCase;
+    private final ClientOrderQueries clientOrderQueries;
     private final OrderRestMapper orderRestMapper;
 
     public OrderManagementController(
@@ -62,6 +69,7 @@ public class OrderManagementController implements OrdersApi {
             CancelOrderUseCase cancelOrderUseCase,
             RejectOrderUseCase rejectOrderUseCase,
             UpdateAssignedOrderUseCase updateAssignedOrderUseCase,
+            ClientOrderQueries clientOrderQueries,
             OrderRestMapper orderRestMapper) {
         this.deskOrderQueries = deskOrderQueries;
         this.resolveUserScopeUseCase = resolveUserScopeUseCase;
@@ -71,7 +79,29 @@ public class OrderManagementController implements OrdersApi {
         this.cancelOrderUseCase = cancelOrderUseCase;
         this.rejectOrderUseCase = rejectOrderUseCase;
         this.updateAssignedOrderUseCase = updateAssignedOrderUseCase;
+        this.clientOrderQueries = clientOrderQueries;
         this.orderRestMapper = orderRestMapper;
+    }
+
+    @Override
+    @GetMapping(value = "/api/v1/orders/client", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<OrderSummaryPage> listClientOrders(
+            @RequestHeader(value = "X-User-Id", required = true) String xUserId,
+            @RequestParam(value = "orderType", required = true)
+                    com.mmx.order.adapter.in.rest.generated.model.OrderType orderType,
+            @RequestParam(value = "status", required = false)
+                    List<com.mmx.order.adapter.in.rest.generated.model.OrderStatus> status,
+            @RequestParam(value = "page", required = false, defaultValue = "0") Integer page,
+            @RequestParam(value = "size", required = false, defaultValue = "20") Integer size) {
+        ScopeContext scope = activeScope(xUserId);
+        Set<OrderStatus> statuses =
+                status == null
+                        ? Set.of()
+                        : status.stream().map(s -> OrderStatus.valueOf(s.name())).collect(Collectors.toSet());
+        var result =
+                clientOrderQueries.listClientOrders(
+                        scope, OrderType.valueOf(orderType.name()), statuses, page, size);
+        return ResponseEntity.ok(orderRestMapper.toSummaryPage(result));
     }
 
     @Override

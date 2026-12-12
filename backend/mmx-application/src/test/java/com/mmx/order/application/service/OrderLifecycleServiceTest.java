@@ -26,6 +26,9 @@ import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
 import com.mmx.order.domain.model.TraderId;
 import org.junit.jupiter.api.BeforeEach;
+import com.mmx.order.application.port.in.ScopeContext;
+import com.mmx.order.application.port.out.ScopeContextProvider;
+import com.mmx.order.domain.model.Role;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -82,8 +85,17 @@ class OrderLifecycleServiceTest {
 
     OrderLifecycleService subject;
 
+    @Mock
+    ScopeContextProvider scopeContextProvider;
+
+    private static final ScopeContext TRADER_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("LOC"), Role.TRADER);
+    private static final ScopeContext CLIENT_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("PAR"), Role.CLIENT_REPRESENTATIVE);
+
     @BeforeEach
     void freezeClock() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(TRADER_SCOPE);
         when(clock.now()).thenReturn(FIXED_NOW);
         when(clock.today()).thenReturn(TODAY);
         // Pairs whose originating client is not classified REMOTE keep the synchronous in-process
@@ -96,7 +108,8 @@ class OrderLifecycleServiceTest {
                         clock,
                         new RoutedOrderOutcomePropagationService(orderRepository, referenceGenerator),
                         routingOutcomeOutbox,
-                        routedPairLocalityResolver);
+                        routedPairLocalityResolver,
+                        scopeContextProvider);
     }
 
     @Test
@@ -361,5 +374,17 @@ class OrderLifecycleServiceTest {
                 new BigDecimal("3.25000000"),
                 Tenor._3M, null, null, "BNKCO", "BankCo",
                 TODAY);
+    }
+
+    @Test
+    void cancel_and_reject_asClientRepresentative_areForbidden() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(CLIENT_SCOPE);
+        java.util.UUID id = java.util.UUID.randomUUID();
+
+        assertThatThrownBy(() -> subject.cancel(new CancelOrderCommand(id, TRADER)))
+                .isInstanceOf(com.mmx.order.domain.exception.UnauthorizedUserException.class);
+        assertThatThrownBy(() -> subject.reject(new RejectOrderCommand(id, "no", TRADER)))
+                .isInstanceOf(com.mmx.order.domain.exception.UnauthorizedUserException.class);
+        org.mockito.Mockito.verifyNoInteractions(orderRepository);
     }
 }

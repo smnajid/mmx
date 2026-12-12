@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -41,6 +42,11 @@ public interface SpringDataOrderRepository extends JpaRepository<OrderEntity, UU
             LocalDate valueDateStartInclusive,
             LocalDate valueDateEndInclusive,
             Pageable pageable);
+
+    Page<OrderEntity> findByLegalEntityCodeAndOrderType(String legalEntityCode, String orderType, Pageable pageable);
+
+    Page<OrderEntity> findByLegalEntityCodeAndOrderTypeAndStatusIn(
+            String legalEntityCode, String orderType, Collection<String> statuses, Pageable pageable);
 
     List<OrderEntity> findByLegalEntityCodeAndAssignedTraderIdAndStatus(
             String legalEntityCode, String assignedTraderId, String status);

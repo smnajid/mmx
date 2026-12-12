@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject, OnInit } from '@angular/core';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { SessionApiService } from './core/api/session-api.service';
 import { DeskReturnService } from './core/trader/desk-return.service';
@@ -18,13 +18,31 @@ interface DeskNavContext {
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
-export class App {
+export class App implements OnInit {
   protected readonly user = inject(TraderContextService);
   protected readonly deskReturn = inject(DeskReturnService);
   protected readonly sessionApi = inject(SessionApiService);
   readonly router = inject(Router);
 
   private scopeSwitchPending = false;
+
+  constructor() {
+    // The cached scope mirror can be stale until the first server load: once the active
+    // scope is known, move off a surface its role may not use.
+    effect(() => {
+      const isClientRep = this.user.isClientRepresentative();
+      const path = this.router.url.split('?')[0];
+      if (isClientRep && this.deskReturn.isDeskPath(path)) {
+        void this.router.navigateByUrl('/client/orders');
+      } else if (!isClientRep && path.startsWith('/client/orders')) {
+        void this.router.navigateByUrl(this.deskReturn.getReturnUrl());
+      }
+    });
+  }
+
+  ngOnInit(): void {
+    this.user.loadScopes();
+  }
 
   /**
    * Queue tabs use the active workspace from the URL path, or — on order details —
@@ -62,6 +80,16 @@ export class App {
     return this.user.isTrader();
   }
 
+  protected showOrdersEntry(): boolean {
+    return this.user.isClientRepresentative();
+  }
+
+  /** Orders is active on the client list and on an order detail opened from it. */
+  protected ordersLinkActive(): boolean {
+    const path = this.router.url.split('?')[0];
+    return path.startsWith('/client/orders') || path.startsWith('/orders/');
+  }
+
   protected deskReturnUrl(): string {
     return this.deskReturn.getReturnUrl();
   }
@@ -86,7 +114,11 @@ export class App {
 
   protected onUserBlur(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
+    const previous = this.user.userId();
     this.user.setUserId(value);
+    if (this.user.userId() !== previous) {
+      this.user.loadScopes();
+    }
   }
 
   protected onScopeChange(event: Event): void {
@@ -116,7 +148,7 @@ export class App {
         });
         this.scopeSwitchPending = false;
         if (this.user.isClientRepresentative()) {
-          void this.router.navigateByUrl('/settings');
+          void this.router.navigateByUrl('/client/orders');
         }
       },
       error: () => {

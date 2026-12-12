@@ -1,10 +1,9 @@
-import { Injectable, signal } from '@angular/core';
-import type { UserRole } from '../api/session-api.service';
+import { Injectable, inject, signal } from '@angular/core';
+import { SessionApiService, type UserRole } from '../api/session-api.service';
 
 const USER_ID_KEY = 'mmx-user-id';
 const LEGACY_USER_ID_KEY = 'mmx-trader-id';
 const ACTIVE_SCOPE_KEY = 'mmx-active-scope';
-const HELD_SCOPES_KEY = 'mmx-held-scopes';
 
 export interface UserScope {
   legalEntityCode: string;
@@ -13,13 +12,8 @@ export interface UserScope {
 
 const DEFAULT_USER_ID = 'demo-trader';
 
-/** Demo held scopes for the POC shell switcher (mirrors typical LODH deployment). */
-const DEFAULT_HELD_SCOPES: UserScope[] = [
-  { legalEntityCode: 'LOC', role: 'TRADER' },
-  { legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' },
-];
-
-const DEFAULT_ACTIVE_SCOPE: UserScope = DEFAULT_HELD_SCOPES[0];
+/** Pre-load fallback for the active scope only; held scopes always come from the server. */
+const DEFAULT_ACTIVE_SCOPE: UserScope = { legalEntityCode: 'LOC', role: 'TRADER' };
 
 /**
  * MMXUser identity for `X-User-Id` on trader/settings API calls.
@@ -28,11 +22,13 @@ const DEFAULT_ACTIVE_SCOPE: UserScope = DEFAULT_HELD_SCOPES[0];
  */
 @Injectable({ providedIn: 'root' })
 export class TraderContextService {
+  private readonly sessionApi = inject(SessionApiService);
+
   readonly userId = signal<string>(this.readStoredUserId());
   /** @deprecated Use `userId` — kept for gradual migration in templates. */
   readonly traderId = this.userId;
 
-  readonly heldScopes = signal<UserScope[]>(this.readHeldScopes());
+  readonly heldScopes = signal<UserScope[]>([]);
   readonly activeScope = signal<UserScope>(this.readActiveScope());
 
   setUserId(id: string): void {
@@ -52,6 +48,31 @@ export class TraderContextService {
   bindActiveScope(scope: UserScope): void {
     sessionStorage.setItem(ACTIVE_SCOPE_KEY, JSON.stringify(scope));
     this.activeScope.set(scope);
+  }
+
+  /**
+   * Reads the held scopes and the active scope from the server. A failed load keeps the
+   * last known list (never invents scopes).
+   */
+  loadScopes(): void {
+    const requestedUserId = this.userId();
+    this.sessionApi.listScopes(requestedUserId).subscribe({
+      next: (response) => {
+        if (requestedUserId !== this.userId()) {
+          return; // stale: the user changed while this request was in flight
+        }
+        this.heldScopes.set(
+          response.heldScopes.map((s) => ({ legalEntityCode: s.legalEntityCode, role: s.role })),
+        );
+        this.bindActiveScope({
+          legalEntityCode: response.activeScope.legalEntityCode,
+          role: response.activeScope.role,
+        });
+      },
+      error: () => {
+        /* keep last known scopes */
+      },
+    });
   }
 
   scopeKey(scope: UserScope): string {
@@ -75,22 +96,6 @@ export class TraderContextService {
       sessionStorage.getItem(LEGACY_USER_ID_KEY) ??
       DEFAULT_USER_ID
     );
-  }
-
-  private readHeldScopes(): UserScope[] {
-    if (typeof sessionStorage === 'undefined') {
-      return DEFAULT_HELD_SCOPES;
-    }
-    const raw = sessionStorage.getItem(HELD_SCOPES_KEY);
-    if (!raw) {
-      return DEFAULT_HELD_SCOPES;
-    }
-    try {
-      const parsed = JSON.parse(raw) as UserScope[];
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_HELD_SCOPES;
-    } catch {
-      return DEFAULT_HELD_SCOPES;
-    }
   }
 
   private readActiveScope(): UserScope {
