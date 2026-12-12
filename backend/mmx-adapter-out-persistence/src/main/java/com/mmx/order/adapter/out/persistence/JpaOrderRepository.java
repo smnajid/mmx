@@ -152,6 +152,32 @@ public class JpaOrderRepository implements OrderRepository {
     }
 
     @Override
+    public OrderPage findClientOrders(
+            LegalEntityCode legalEntityCode, OrderType orderType, Set<OrderStatus> statuses, int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("page must be non-negative");
+        }
+        if (size <= 0) {
+            throw new IllegalArgumentException("size must be positive");
+        }
+        var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<OrderEntity> slice =
+                statuses.isEmpty()
+                        ? springDataRepository.findByLegalEntityCodeAndOrderType(
+                                legalEntityCode.value(), orderType.name(), pageable)
+                        : springDataRepository.findByLegalEntityCodeAndOrderTypeAndStatusIn(
+                                legalEntityCode.value(),
+                                orderType.name(),
+                                statuses.stream().map(OrderStatus::name).toList(),
+                                pageable);
+        return new OrderPage(
+                slice.getContent().stream().map(mapper::toDomain).toList(),
+                slice.getTotalElements(),
+                slice.getNumber(),
+                slice.getSize());
+    }
+
+    @Override
     public List<MoneyMarketOrder> findByAssignedTraderIdAndStatus(
             LegalEntityCode legalEntityCode, TraderId traderId, OrderStatus status) {
         return springDataRepository

@@ -132,8 +132,8 @@ Tier 2 enforces REST adapters depend on `application.port.in` (not `application.
 | Controller | Area | Contract |
 |------------|------|----------|
 | `OrderIntakeController` | PM intake `POST /api/v1/orders` | 002 `IntakeApi` |
-| `OrderManagementController` | Desk lists, assign, execute, detail | 002 `OrdersApi` |
-| `SessionScopeController` | `POST /api/v1/session/scope` (re-scope active legal entity + role) | 002 `SessionApi` |
+| `OrderManagementController` | Desk lists (Trader only), assign, execute, detail (both roles), `GET /api/v1/orders/client` (client rep) | 002 `OrdersApi` |
+| `SessionScopeController` | `POST /api/v1/session/scope` (re-scope), `GET /api/v1/session/scopes` (held scopes on this Organisation + active scope) | 002 `SessionApi` |
 | `OrderCreationOptionsController` | PM widget option endpoints under `/api/v1/order-creation/*` | 002 `OrderCreationApi` |
 | `CurrencySettingsController` | `/api/v1/settings/currencies` | 003 |
 | `InstitutionSettingsController` | `/api/v1/settings/institutions` | 004 |
@@ -151,7 +151,8 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 ### Application layer patterns
 
 - **Orders:** `DeskOrderQueryService`, `AssignmentService`, `ExecuteOrderService`, `OrderLifecycleService`, `UpdateOrderService`, `IntakeService`, `ListLiveContractsService`, …
-- **Identity:** `ResolveUserScopeService`, `ReScopeService`; port `ScopeContextProvider`
+- **Client order view:** `ClientOrderQueryService` (port `ClientOrderQueries`; `OrderRepository.findClientOrders`, paged by created_at desc; CLIENT_REPRESENTATIVE only)
+- **Identity:** `ResolveUserScopeService`, `ReScopeService`, `ListHeldScopesService` (`ListHeldScopesUseCase`/`HeldScopes`); port `ScopeContextProvider`. Package-private helpers: `OrganisationScopes` (filters scopes to this deployment's Organisation), `DeskRoleGuard` (Trader-only desk reads + assign/unassign/execute/cancel/reject; forbidden = `UnauthorizedUserException` → 403 `UNAUTHORIZED_TRADER`)
 - **On-call rates:** `AddOnCallRateService`, `ConfirmOnCallRateService`, `ListOnCallRateSegmentsService`, `CancelOnCallRateService`, …
 - **Term rates:** `UploadTermRatesService`, `ListTermRatesForDayService`, … + `application/termrate/` CSV parsing
 - **Settings:** `ManageCurrencySettingsService`, `ManageInstitutionSettingsService`, `OnboardInstitutionService`, `ListGrantedInstitutionsService`, `UpdateCounterpartyAccountsService`, `ManageClientEnablementService`, `ManageDelegatedGrantsService`, `ManageGlobalAccountsService`, …
@@ -197,13 +198,14 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 
 | Route prefix | Feature folder | Notes |
 |--------------|----------------|-------|
-| `/oncall/{received\|assigned\|executed}` | `features/oncall-orders/`, shared `assigned-orders/`, `received-orders/` | Default entry: `/oncall/received`; guarded by `traderDeskGuard` |
+| `/oncall/{received\|assigned\|executed}` | `features/oncall-orders/`, shared `assigned-orders/`, `received-orders/` | Default entry: `/oncall/received`; guarded by `traderDeskGuard` (client rep → `/client/orders`) |
 | `/term/{…}` | `features/term-orders/` | Same queue pattern; guarded by `traderDeskGuard` |
-| `/orders/:id` | `features/order-details/` | Optional `?ws=&queue=` for desk highlight + back |
+| `/client/orders` | `features/client-orders/` | ClientRepresentative order list (tabs, status filter, paging, Refresh); guarded by `clientRepresentativeGuard` (Trader → desk) |
+| `/orders/:id` | `features/order-details/` | Optional `?ws=&queue=` for desk highlight + back; read-only for client rep, back link to `/client/orders` |
 | `/settings/*` | `features/settings/settings-shell` + child routes | ClientRepresentative entry; desk users can navigate here |
 | `/dev/widget-playground` | `features/widget-playground/` | Dev-only PM widget harness (`isDevMode()`) |
 
-**App shell:** [frontend/src/app/app.ts](../../frontend/src/app/app.ts) — desk nav, session user picker, scope switcher (`SessionApiService` + `TraderContextService`). Desk nav hidden for ClientRepresentative and on `/settings`.
+**App shell:** [frontend/src/app/app.ts](../../frontend/src/app/app.ts) — desk nav, session user picker, scope switcher (`SessionApiService` + `TraderContextService`). Header: Desk + Settings (Trader) vs Orders + Settings (ClientRepresentative); desk nav hidden for ClientRepresentative and on `/settings`. Scopes are loaded from `GET /api/v1/session/scopes` (shell start, user-id blur); an effect redirects off the wrong surface when a stale cached scope is corrected.
 
 **Settings routes:** [frontend/src/app/features/settings/settings.routes.ts](../../frontend/src/app/features/settings/settings.routes.ts)
 
@@ -226,7 +228,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 | `core/api/*-api.service.ts` | HTTP clients (orders, settings, session, delegated grants, global accounts, order-creation options) |
 | `core/api/user-api-headers.ts` | `X-User-Id` header helper |
 | `core/models/` | TS enums/models (`order-status`, `handoff-status`, …) |
-| `core/trader/` | `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `received-view-mode.service.ts` |
+| `core/trader/` | `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts` |
 | `shared/components/` | `order-table`, `status-badge`, `confirm-dialog` |
 | `shared/amount-input/` | Amount parsing directive (also mirrored in widget project) |
 

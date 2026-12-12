@@ -1,18 +1,19 @@
 # Frontend core (Angular 21)
 
 ## Routes (`src/app/app.routes.ts`)
-- `/oncall/{received|assigned|executed}` and `/term/{…}` — desk queues; default entry `/oncall/received`; guarded by `traderDeskGuard`. Features: `features/oncall-orders/`, `features/term-orders/`, shared `assigned-orders/`, `received-orders/`.
-- `/orders/:id` — `features/order-details/` (optional `?ws=&queue=` for desk highlight/back).
-- `/settings/*` — `features/settings/settings-shell` + children (`currency-settings`, `institution-settings`, `term-rate-settings`, `oncall-rate-settings`, `delegated-grants`, `global-accounts`); ClientRepresentative entry; desk nav hidden on settings routes.
+- `/oncall/{received|assigned|executed}` and `/term/{…}` — desk queues; default entry `/oncall/received`; guarded by `traderDeskGuard` (client rep → `/client/orders`). Features: `features/oncall-orders/`, `features/term-orders/`, shared `assigned-orders/`, `received-orders/`.
+- `/client/orders` — `features/client-orders/client-order-list.component` (ClientRepresentative: tabs, status filter, paging, Refresh); `clientRepresentativeGuard` sends a Trader to the desk.
+- `/orders/:id` — `features/order-details/` (optional `?ws=&queue=` for desk highlight/back; read-only for client rep, back link `/client/orders`).
+- `/settings/*` — `features/settings/settings-shell` + children (`currency-settings`, `institution-settings`, `term-rate-settings`, `oncall-rate-settings`, `delegated-grants`, `global-accounts`); desk nav hidden on settings routes.
 - `/dev/widget-playground` — dev-only widget harness (`isDevMode()`).
 
 ## App shell
-`src/app/app.ts` — desk nav, session user picker, scope switcher (`SessionApiService` + `TraderContextService`). Desk nav hidden for ClientRepresentative.
+`src/app/app.ts` — desk nav, session user picker, scope switcher (`SessionApiService` + `TraderContextService`). Header: Desk+Settings (Trader) vs Orders+Settings (client rep). `TraderContextService.loadScopes()` loads held scopes from `GET /api/v1/session/scopes` on shell start and user-id blur (failed load keeps last list; no hard-coded scopes; `mmx-active-scope` is only a cache, `mmx-held-scopes` key removed). An App effect redirects off the wrong surface when a stale cached scope is corrected.
 
 ## Layers
 - `core/api/generated/*.ts` — OpenAPI-derived types (DO NOT hand-edit; `npm run generate:api` regenerates; `pre*` hooks run it automatically for start/build/test).
 - `core/api/*-api.service.ts` — HTTP clients (orders, settings, session, delegated grants, global accounts, order-creation options); `core/api/user-api-headers.ts` = `X-User-Id` helper.
-- `core/models/` — TS enums/models; `core/trader/` — `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `received-view-mode.service.ts`.
+- `core/models/` — TS enums/models; `core/trader/` — `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts`.
 - `shared/components/` — `order-table`, `status-badge`, `confirm-dialog`; `shared/amount-input/` — amount parsing directive (mirrored in widget project).
 
 ## Institution settings (`features/institution-settings/`)

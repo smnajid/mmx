@@ -2,6 +2,7 @@ import { DecimalPipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   OnInit,
@@ -451,7 +452,12 @@ export class OrderDetailsComponent implements OnInit {
   readonly rejectDialogOpen = signal(false);
   readonly rejectReasonDraft = signal('');
   /** From ?ws=&queue= on /orders/:id — restores the desk queue and drives shell nav highlighting. */
-  readonly queuesReturn = signal<{ link: string[]; label: string }>({
+  readonly queuesReturn = computed(() =>
+    this.trader.isClientRepresentative()
+      ? { link: ['/client/orders'], label: 'Orders' }
+      : this.deskReturn(),
+  );
+  private readonly deskReturn = signal<{ link: string[]; label: string }>({
     link: ['/oncall', 'received'],
     label: 'Queues',
   });
@@ -485,12 +491,12 @@ export class OrderDetailsComponent implements OnInit {
       (ws === 'term' || ws === 'oncall') &&
       (queue === 'received' || queue === 'assigned' || queue === 'executed')
     ) {
-      this.queuesReturn.set({
+      this.deskReturn.set({
         link: ['/', ws, queue],
         label: labels[queue],
       });
     } else {
-      this.queuesReturn.set({
+      this.deskReturn.set({
         link: ['/oncall', 'received'],
         label: 'Queues',
       });
@@ -635,6 +641,9 @@ export class OrderDetailsComponent implements OnInit {
   }
 
   showAction(o: OrderDetails, action: OrderDetailAction): boolean {
+    if (this.trader.isClientRepresentative()) {
+      return false;
+    }
     return canShowAction(o, this.trader.traderId(), action);
   }
 

@@ -33,4 +33,19 @@ describe('SessionApiService', () => {
     });
     req.flush({ legalEntityCode: 'PAR', role: 'CLIENT_REPRESENTATIVE' });
   });
+
+  it('listScopes gets /api/v1/session/scopes with X-User-Id', () => {
+    let result: unknown;
+    service.listScopes('user-1').subscribe((r) => (result = r));
+
+    const req = httpMock.expectOne('/api/v1/session/scopes');
+    expect(req.request.method).toBe('GET');
+    expect(req.request.headers.get('X-User-Id')).toBe('user-1');
+    const body = {
+      heldScopes: [{ legalEntityCode: 'LOC', role: 'TRADER' }],
+      activeScope: { legalEntityCode: 'LOC', role: 'TRADER' },
+    };
+    req.flush(body);
+    expect(result).toEqual(body);
+  });
 });

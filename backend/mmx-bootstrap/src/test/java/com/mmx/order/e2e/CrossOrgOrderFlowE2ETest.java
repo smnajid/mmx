@@ -193,6 +193,8 @@ class CrossOrgOrderFlowE2ETest {
         String clientOrderId = intake.path("orderId").asText();
         assertThat(intake.path("status").asText()).as("leg A accepted by LODH").isEqualTo("ROUTED");
 
+        assertThat(clientListStatus(clientOrderId)).as("client order view after intake").isEqualTo("ROUTED");
+
         // ── 5. LODH desk: the hub-side order is received, assigned and executed ──
         scope(lodhUrl, "LOC", "TRADER");
         JsonNode hubOrder = await().atMost(Duration.ofSeconds(10)).until(
@@ -211,9 +213,28 @@ class CrossOrgOrderFlowE2ETest {
             JsonNode clientOrder = body(expect(call(cgegUrl, "GET", "/api/v1/orders/" + clientOrderId, null), 200));
             assertThat(clientOrder.path("status").asText()).isEqualTo("EXECUTED");
         });
+        assertThat(clientListStatus(clientOrderId)).as("client order view after leg B").isEqualTo("EXECUTED");
+        assertThat(clientListRow(clientOrderId).path("executedRate").asDouble()).isEqualTo(HUB_RATE);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    /** Status of the order in CGEG's client order view ({@code GET /orders/client?orderType=TERM}). */
+    private String clientListStatus(String orderId) throws Exception {
+        JsonNode row = clientListRow(orderId);
+        return row == null ? null : row.path("status").asText();
+    }
+
+    private JsonNode clientListRow(String orderId) throws Exception {
+        scope(cgegUrl, "CGD", "CLIENT_REPRESENTATIVE");
+        JsonNode page = body(expect(call(cgegUrl, "GET", "/api/v1/orders/client?orderType=TERM", null), 200));
+        for (JsonNode row : page.path("content")) {
+            if (orderId.equals(row.path("orderId").asText())) {
+                return row;
+            }
+        }
+        return null;
+    }
 
     /**
      * The hub-side order of this run. Order summaries carry no routing correlation field, but LODH's

@@ -267,4 +267,98 @@ class JpaOrderRepositoryTest {
                     .isEqualTo(new ExternalOrderReference("EXTREF-001"));
         }
     }
+
+    @Nested
+    @DisplayName("findClientOrders")
+    class FindClientOrders {
+
+        private MoneyMarketOrder termFor(String le, String ref) {
+            return MoneyMarketOrder.create(
+                    new ExternalOrderReference(ref),
+                    new LegalEntityCode(le),
+                    OrderType.TERM,
+                    OrderOperation.SUBSCRIPTION,
+                    new PortfolioNumber("PF-001"),
+                    "EUR",
+                    new BigDecimal("1000000.00"),
+                    VALUE_DATE,
+                    new BigDecimal("3.25000000"),
+                    Tenor._3M,
+                    null, null, "BNKCO", "BankCo",
+                    TODAY);
+        }
+
+        private void pause() throws InterruptedException {
+            Thread.sleep(15);
+        }
+
+        @Test
+        void isolatesLegalEntityAndOrderType_newestFirst() throws Exception {
+            MoneyMarketOrder first = repository.save(termFor("PAR", "CL-1"));
+            pause();
+            MoneyMarketOrder second = repository.save(termFor("PAR", "CL-2"));
+            repository.save(termFor("LOC", "CL-OTHER-LE"));
+            MoneyMarketOrder onCall = repository.save(createOnCallOrderFor("PAR", "CL-OC"));
+
+            OrderPage page =
+                    repository.findClientOrders(new LegalEntityCode("PAR"), OrderType.TERM, java.util.Set.of(), 0, 10);
+
+            assertThat(page.totalElements()).isEqualTo(2);
+            assertThat(page.content()).extracting(MoneyMarketOrder::getId)
+                    .containsExactly(second.getId(), first.getId());
+            assertThat(onCall.getOrderType()).isEqualTo(OrderType.ON_CALL);
+        }
+
+        @Test
+        void statusFilter_restrictsAndEmptyMeansAll() {
+            repository.save(termFor("PAR", "CL-RECEIVED"));
+            MoneyMarketOrder assigned = termFor("PAR", "CL-ASSIGNED");
+            assigned.assign(new TraderId("trader-a"), Instant.parse("2026-05-01T10:00:00Z"));
+            repository.save(assigned);
+
+            OrderPage onlyAssigned =
+                    repository.findClientOrders(
+                            new LegalEntityCode("PAR"), OrderType.TERM, java.util.Set.of(OrderStatus.ASSIGNED), 0, 10);
+            OrderPage all =
+                    repository.findClientOrders(new LegalEntityCode("PAR"), OrderType.TERM, java.util.Set.of(), 0, 10);
+
+            assertThat(onlyAssigned.content()).extracting(MoneyMarketOrder::getStatus)
+                    .containsExactly(OrderStatus.ASSIGNED);
+            assertThat(all.totalElements()).isEqualTo(2);
+        }
+
+        @Test
+        void paging_returnsRequestedSliceWithTotal() throws Exception {
+            for (int i = 0; i < 3; i++) {
+                repository.save(termFor("PAR", "CL-P" + i));
+                pause();
+            }
+
+            OrderPage page2 =
+                    repository.findClientOrders(new LegalEntityCode("PAR"), OrderType.TERM, java.util.Set.of(), 1, 2);
+
+            assertThat(page2.totalElements()).isEqualTo(3);
+            assertThat(page2.page()).isEqualTo(1);
+            assertThat(page2.size()).isEqualTo(2);
+            assertThat(page2.content()).hasSize(1);
+            assertThat(page2.content().get(0).getExternalOrderReference())
+                    .isEqualTo(new ExternalOrderReference("CL-P0"));
+        }
+
+        private MoneyMarketOrder createOnCallOrderFor(String le, String ref) {
+            return MoneyMarketOrder.create(
+                    new ExternalOrderReference(ref),
+                    new LegalEntityCode(le),
+                    OrderType.ON_CALL,
+                    OrderOperation.SUBSCRIPTION,
+                    new PortfolioNumber("PF-002"),
+                    "EUR",
+                    new BigDecimal("2000000.00"),
+                    VALUE_DATE,
+                    new BigDecimal("2.50000000"),
+                    null,
+                    NoticePeriod._24H, null, "BNKCO", "BankCo",
+                    TODAY);
+        }
+    }
 }

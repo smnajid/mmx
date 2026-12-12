@@ -1,5 +1,6 @@
 import { isDevMode } from '@angular/core';
 import { Routes } from '@angular/router';
+import { clientRepresentativeGuard } from './core/trader/client-representative.guard';
 import { traderDeskGuard } from './core/trader/trader-desk.guard';
 
 export const routes: Routes = [
@@ -57,6 +58,14 @@ export const routes: Routes = [
           ),
       },
     ],
+  },
+  {
+    path: 'client/orders',
+    canActivate: [clientRepresentativeGuard],
+    loadComponent: () =>
+      import('./features/client-orders/client-order-list.component').then(
+        (m) => m.ClientOrderListComponent
+      ),
   },
   {
     path: 'settings',

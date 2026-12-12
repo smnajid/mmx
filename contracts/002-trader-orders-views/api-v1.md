@@ -42,9 +42,13 @@ Error codes: `VALIDATION_ERROR`, `ORDER_NOT_FOUND`, `INVALID_STATUS_TRANSITION`,
   "institutionCode": "string | null",
   "handoffStatus": "PENDING | PUBLISHED | FAILED | omitted",
   "assignedTraderId": "string | null",
+  "executedRate": 3.55000000,
+  "rejectionReason": "string | null",
   "createdAt": "2026-04-28T21:30:00Z"
 }
 ```
+
+`executedRate` and `rejectionReason` are optional: set only when the order is executed / rejected (otherwise `null`). They let the client order view show the outcome without opening the detail.
 
 `counterparty` and `institutionCode` are set at intake from Portfolio Management’s institution selection. When absent (e.g. legacy rows), fields are **omitted** from JSON responses (omit-null), not serialized as `null`.
 
@@ -173,7 +177,31 @@ Re-binds the caller's session to a held `(legalEntityCode, role)` scope. Require
 |--------|-----------|------|
 | `200 OK` | Scope rebound | `{ "legalEntityCode": "PAR", "role": "CLIENT_REPRESENTATIVE" }` |
 | `400 Bad Request` | Validation errors | ErrorResponse |
-| `403 Forbidden` | User does not hold the requested scope | ErrorResponse |
+| `403 Forbidden` | User does not hold the requested scope, or the scope belongs to another Organisation | ErrorResponse |
+
+---
+
+### 1c. List held scopes
+
+**GET** `/api/v1/session/scopes`
+
+Returns the `(legalEntityCode, role)` scopes the caller holds **on this deployment's Organisation**, plus the active scope. Scopes of LegalEntities owned by another Organisation are omitted. Requires header `X-User-Id`.
+
+#### Responses
+
+| Status | Condition | Body |
+|--------|-----------|------|
+| `200 OK` | Held scopes and active scope | `HeldScopesResponse` |
+| `403 Forbidden` | Unknown user (rejected by the user-scope filter, as on every session-scoped operation) | ErrorResponse |
+
+```json
+{
+  "heldScopes": [{ "legalEntityCode": "CGD", "role": "CLIENT_REPRESENTATIVE" }],
+  "activeScope": { "legalEntityCode": "CGD", "role": "CLIENT_REPRESENTATIVE" }
+}
+```
+
+**Organisation rule**: held scopes, the default scope and re-scope are limited to this deployment's Organisation. Re-scoping (`POST /api/v1/session/scope`) to a foreign-Organisation scope returns `403 Forbidden`, exactly like a scope the user does not hold.
 
 ---
 
@@ -196,6 +224,7 @@ Re-binds the caller's session to a held `(legalEntityCode, role)` scope. Require
 | Status | Body |
 |--------|------|
 | `200 OK` | `{ "content": [OrderSummaryResponse, ...], "totalElements": 42, "page": 0, "size": 20 }` |
+| `403 Forbidden` | Active role is not Trader | ErrorResponse |
 
 ---
 
@@ -214,6 +243,7 @@ Same as List Received Term Orders (including `receivedView`).
 | Status | Body |
 |--------|------|
 | `200 OK` | `{ "content": [OrderSummaryResponse, ...], "totalElements": 15, "page": 0, "size": 20 }` |
+| `403 Forbidden` | Active role is not Trader | ErrorResponse |
 
 ---
 
@@ -232,7 +262,35 @@ These endpoints ensure **Term** and **OnCall** orders are not mixed on the same 
 
 **Deprecated**: `GET /api/v1/orders/assigned` (mixes order types) — clients MUST migrate to the workspace-scoped paths above.
 
+All Trader desk queue reads above, and `GET /api/v1/orders/assigned`, require the active session role to be `TRADER`; a `CLIENT_REPRESENTATIVE` scope gets `403 Forbidden` (ErrorResponse). The same applies to the desk mutations (assign, unassign, update, execute, cancel, reject). `GET /api/v1/orders/{orderId}` and `POST /api/v1/orders` are not role-gated by this rule.
+
 List rows include **counterparty** when execution exists (omit-null).
+
+---
+
+### Client order list
+
+**GET** `/api/v1/orders/client`
+
+Lists the **client-side** orders of the active TradingClient (the LegalEntity of the session scope), newest first by creation time. Requires the active role to be `CLIENT_REPRESENTATIVE`.
+
+**Headers**: `X-User-Id` required.
+
+#### Query Parameters
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| orderType | enum | Yes | `TERM` or `ON_CALL` |
+| status | enum (repeatable) | No | `OrderStatus` filter, e.g. `status=ROUTED&status=EXECUTED`; empty means all statuses |
+| page | int | No (0) | Zero-based page number |
+| size | int | No (20) | Page size (max 100) |
+
+#### Responses
+
+| Status | Condition | Body |
+|--------|-----------|------|
+| `200 OK` | Paged client-side orders | `{ "content": [OrderSummaryResponse, ...], "totalElements": 7, "page": 0, "size": 20 }` |
+| `403 Forbidden` | Active role is not ClientRepresentative | ErrorResponse |
 
 ---
 
@@ -386,6 +444,7 @@ No request body. The Trader identity comes from the `X-User-Id` header.
 | Status | Condition | Body |
 |--------|-----------|------|
 | `200 OK` | Successfully assigned | OrderDetailsResponse |
+| `403 Forbidden` | Active role is not Trader | ErrorResponse |
 | `404 Not Found` | Order does not exist | ErrorResponse |
 | `409 Conflict` | Order not in RECEIVED status | ErrorResponse with `INVALID_STATUS_TRANSITION` |
 
@@ -406,7 +465,7 @@ No request body.
 | Status | Condition | Body |
 |--------|-----------|------|
 | `200 OK` | Successfully unassigned | OrderDetailsResponse |
-| `403 Forbidden` | Caller is not the assigned Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
+| `403 Forbidden` | Active role is not Trader, or caller is not the assigned Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
 | `404 Not Found` | Order does not exist | ErrorResponse |
 | `409 Conflict` | Order not in ASSIGNED status | ErrorResponse with `INVALID_STATUS_TRANSITION` |
 
@@ -430,6 +489,7 @@ No request body.
 | Status | Body |
 |--------|------|
 | `200 OK` | `{ "content": [OrderSummaryResponse, ...], "totalElements": 5, "page": 0, "size": 20 }` |
+| `403 Forbidden` | Active role is not Trader | ErrorResponse |
 
 ---
 
@@ -463,7 +523,7 @@ All fields are optional; only provided fields are updated.
 |--------|-----------|------|
 | `200 OK` | Successfully updated | OrderDetailsResponse |
 | `400 Bad Request` | Validation errors | ErrorResponse |
-| `403 Forbidden` | Caller is not the assigned Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
+| `403 Forbidden` | Active role is not Trader, or caller is not the assigned Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
 | `404 Not Found` | Order does not exist | ErrorResponse |
 | `409 Conflict` | Order not in ASSIGNED status | ErrorResponse with `INVALID_STATUS_TRANSITION` |
 
@@ -495,7 +555,7 @@ All fields are optional; only provided fields are updated.
 |--------|-----------|------|
 | `200 OK` | Successfully executed | OrderDetailsResponse (includes generated dealingReference, generatedContractNumber, executionTime) |
 | `400 Bad Request` | Missing or invalid execution data, or `executedRate` below PM `minimumRate` when set | ErrorResponse |
-| `403 Forbidden` | Caller is not the assigned Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
+| `403 Forbidden` | Active role is not Trader, or caller is not the assigned Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
 | `404 Not Found` | Order does not exist | ErrorResponse |
 | `409 Conflict` | Order not in ASSIGNED status | ErrorResponse with `INVALID_STATUS_TRANSITION` |
 
@@ -516,6 +576,7 @@ No request body.
 | Status | Condition | Body |
 |--------|-----------|------|
 | `200 OK` | Successfully cancelled | OrderDetailsResponse |
+| `403 Forbidden` | Active role is not Trader | ErrorResponse |
 | `404 Not Found` | Order does not exist | ErrorResponse |
 | `409 Conflict` | Order not in RECEIVED status | ErrorResponse with `INVALID_STATUS_TRANSITION` |
 
@@ -544,7 +605,7 @@ No request body.
 | Status | Condition | Body |
 |--------|-----------|------|
 | `200 OK` | Successfully rejected | OrderDetailsResponse |
-| `403 Forbidden` | Order is ASSIGNED to another Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
+| `403 Forbidden` | Active role is not Trader, or order is ASSIGNED to another Trader | ErrorResponse with `UNAUTHORIZED_TRADER` |
 | `404 Not Found` | Order does not exist | ErrorResponse |
 | `409 Conflict` | Order not in RECEIVED or ASSIGNED status | ErrorResponse with `INVALID_STATUS_TRANSITION` |
 

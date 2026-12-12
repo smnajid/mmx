@@ -5,7 +5,9 @@ import com.mmx.order.application.port.out.AuditLogger;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.ManagedCurrencyRepository;
 import com.mmx.order.application.port.out.OpenPositionPort;
+import com.mmx.order.application.port.in.ScopeContext;
 import com.mmx.order.application.port.out.OrderRepository;
+import com.mmx.order.application.port.out.ScopeContextProvider;
 import com.mmx.order.domain.model.ManagedCurrency;
 import com.mmx.order.domain.model.NoticePeriod;
 import com.mmx.order.domain.exception.InvalidOrderException;
@@ -70,15 +72,25 @@ class UpdateOrderServiceTest {
     @Mock
     OpenPositionPort openPositionPort;
 
+    @Mock
+    ScopeContextProvider scopeContextProvider;
+
     UpdateOrderService subject;
 
     @BeforeEach
     void freezeClock() {
         when(clock.now()).thenReturn(FIXED_NOW);
         when(clock.today()).thenReturn(TODAY);
+        when(scopeContextProvider.requireActiveScope())
+                .thenReturn(new ScopeContext(new LegalEntityCode("LOC"), com.mmx.order.domain.model.Role.TRADER));
         subject =
                 new UpdateOrderService(
-                        orderRepository, managedCurrencyRepository, openPositionPort, auditLogger, clock);
+                        orderRepository,
+                        managedCurrencyRepository,
+                        openPositionPort,
+                        auditLogger,
+                        clock,
+                        scopeContextProvider);
         when(managedCurrencyRepository.findByCode("EUR")).thenReturn(Optional.of(permissiveEur()));
     }
 
@@ -90,6 +102,26 @@ class UpdateOrderServiceTest {
                 new BigDecimal("1.00"),
                 EnumSet.allOf(Tenor.class),
                 EnumSet.allOf(NoticePeriod.class));
+    }
+
+    @Test
+    void update_by_client_representative_scope_is_forbidden_and_not_saved() {
+        MoneyMarketOrder assigned = assignedOrder();
+        when(orderRepository.findById(assigned.getId())).thenReturn(Optional.of(assigned));
+        when(scopeContextProvider.requireActiveScope())
+                .thenReturn(
+                        new ScopeContext(
+                                new LegalEntityCode("PAR"),
+                                com.mmx.order.domain.model.Role.CLIENT_REPRESENTATIVE));
+
+        UpdateOrderCommand command =
+                new UpdateOrderCommand(assigned.getId(), TRADER_A, new BigDecimal("6000000.00"), null);
+
+        assertThatThrownBy(() -> subject.update(command))
+                .isInstanceOf(com.mmx.order.domain.exception.UnauthorizedUserException.class);
+
+        verify(orderRepository, never()).save(any());
+        verify(auditLogger, never()).log(any(), any(), any(), any());
     }
 
     @Test

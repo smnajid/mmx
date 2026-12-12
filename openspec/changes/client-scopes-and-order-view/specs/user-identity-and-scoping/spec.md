@@ -59,7 +59,7 @@ When a session has no active scope, the default SHALL be the first held scope on
 
 ### Requirement: Role-based access — desk for Traders, settings for ClientRepresentatives
 
-A session whose active role is **Trader** (only meaningful on a TradingHub) MAY access Desk operations. A session whose active role is **ClientRepresentative** (a TradingClient) SHALL access Settings and its **client order view** (`client-order-view`): a read-only list and detail of its own TradingClient's client-side orders. It SHALL NOT access any Desk route, desk queue read or mutating desk operation (assign, unassign, execute, cancel, reject). The client order list SHALL be refused to a Trader.
+A session whose active role is **Trader** (only meaningful on a TradingHub) MAY access Desk operations. A session whose active role is **ClientRepresentative** (a TradingClient) SHALL access Settings and its **client order view** (`client-order-view`): a read-only list and detail of its own TradingClient's client-side orders. It SHALL NOT access any Desk route, desk queue read or mutating desk operation (assign, unassign, update, execute, cancel, reject). The client order list SHALL be refused to a Trader.
 
 #### Scenario: Trader accesses desk
 

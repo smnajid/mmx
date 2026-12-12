@@ -10,6 +10,7 @@ import com.mmx.order.application.port.out.InstitutionRepository;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.ReferenceGenerator;
 import com.mmx.order.application.port.out.RoutedPairLocalityResolver;
+import com.mmx.order.application.port.out.ScopeContextProvider;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
 import com.mmx.order.domain.exception.InvalidOrderException;
 import com.mmx.order.domain.exception.OrderNotFoundException;
@@ -36,6 +37,7 @@ public final class ExecuteOrderService implements ExecuteOrderUseCase {
     private final RoutedOrderOutcomePropagation routedOrderOutcomePropagation;
     private final RoutingOutcomeOutbox routingOutcomeOutbox;
     private final RoutedPairLocalityResolver routedPairLocalityResolver;
+    private final ScopeContextProvider scopeContextProvider;
 
     public ExecuteOrderService(
             OrderRepository orderRepository,
@@ -47,7 +49,8 @@ public final class ExecuteOrderService implements ExecuteOrderUseCase {
             ExecutionHandoffOutbox executionHandoffOutbox,
             RoutedOrderOutcomePropagation routedOrderOutcomePropagation,
             RoutingOutcomeOutbox routingOutcomeOutbox,
-            RoutedPairLocalityResolver routedPairLocalityResolver) {
+            RoutedPairLocalityResolver routedPairLocalityResolver,
+            ScopeContextProvider scopeContextProvider) {
         this.orderRepository = orderRepository;
         this.institutionRepository = institutionRepository;
         this.institutionPolicy = institutionPolicy;
@@ -58,10 +61,12 @@ public final class ExecuteOrderService implements ExecuteOrderUseCase {
         this.routedOrderOutcomePropagation = routedOrderOutcomePropagation;
         this.routingOutcomeOutbox = routingOutcomeOutbox;
         this.routedPairLocalityResolver = routedPairLocalityResolver;
+        this.scopeContextProvider = scopeContextProvider;
     }
 
     @Override
     public MoneyMarketOrder execute(ExecuteOrderCommand command) {
+        DeskRoleGuard.requireTrader(scopeContextProvider.requireActiveScope());
         validate(command);
         institutionPolicy.validateCatalogNotEmpty(institutionRepository.existsAny());
 

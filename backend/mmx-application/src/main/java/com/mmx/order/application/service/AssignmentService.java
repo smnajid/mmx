@@ -7,6 +7,7 @@ import com.mmx.order.application.port.in.UnassignOrderUseCase;
 import com.mmx.order.application.port.out.AuditLogger;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.OrderRepository;
+import com.mmx.order.application.port.out.ScopeContextProvider;
 import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.model.MoneyMarketOrder;
 
@@ -18,15 +19,21 @@ public final class AssignmentService implements AssignOrderUseCase, UnassignOrde
     private final OrderRepository orderRepository;
     private final AuditLogger auditLogger;
     private final Clock clock;
+    private final ScopeContextProvider scopeContextProvider;
 
-    public AssignmentService(OrderRepository orderRepository, AuditLogger auditLogger, Clock clock) {
+    public AssignmentService(OrderRepository orderRepository,
+            AuditLogger auditLogger,
+            Clock clock,
+            ScopeContextProvider scopeContextProvider) {
         this.orderRepository = orderRepository;
         this.auditLogger = auditLogger;
         this.clock = clock;
+        this.scopeContextProvider = scopeContextProvider;
     }
 
     @Override
     public MoneyMarketOrder assign(AssignOrderCommand command) {
+        DeskRoleGuard.requireTrader(scopeContextProvider.requireActiveScope());
         MoneyMarketOrder order =
                 orderRepository
                         .findById(command.orderId())
@@ -39,6 +46,7 @@ public final class AssignmentService implements AssignOrderUseCase, UnassignOrde
 
     @Override
     public MoneyMarketOrder unassign(UnassignOrderCommand command) {
+        DeskRoleGuard.requireTrader(scopeContextProvider.requireActiveScope());
         MoneyMarketOrder order =
                 orderRepository
                         .findById(command.orderId())

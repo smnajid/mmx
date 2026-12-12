@@ -61,7 +61,7 @@ Results map to the existing `OrderSummaryPage`, so no new summary schema is need
 
 This closes the observed gap, because this change rewrites the very requirement that demands it. The rules:
 
-- Desk queue reads (`/orders/{term|oncall}/{received|assigned|executed}`, `/orders/assigned`) and desk mutations (`assign`, `unassign`, `execute`, `cancel`, `reject`) require `Role.TRADER`; otherwise 403.
+- Desk queue reads (`/orders/{term|oncall}/{received|assigned|executed}`, `/orders/assigned`) and desk mutations (`assign`, `unassign`, `update`, `execute`, `cancel`, `reject`) require `Role.TRADER`; otherwise 403.
 - `GET /orders/{orderId}` stays open to both roles and remains entity-scoped.
 
 The check goes in the application layer: `DeskOrderQueries` and the mutation use cases receive `ScopeContext` already, so it is one guard in each service. PM intake (`POST /orders`) is untouched: it isn't session-scoped.

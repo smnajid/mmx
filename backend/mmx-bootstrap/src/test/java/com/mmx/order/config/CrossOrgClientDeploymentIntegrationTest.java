@@ -176,6 +176,18 @@ class CrossOrgClientDeploymentIntegrationTest extends SharedPostgresTestBase {
     }
 
     @Test
+    void clientDeployment_listsOnlyItsOwnOrganisationScopes() throws Exception {
+        HttpResponse<String> res = call("GET", "/api/v1/session/scopes", null);
+
+        assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
+        JsonNode body = json.readTree(res.body());
+        assertThat(body.path("heldScopes")).hasSize(1);
+        assertThat(body.path("heldScopes").get(0).path("legalEntityCode").asText()).isEqualTo("CGD");
+        assertThat(body.path("heldScopes").get(0).path("role").asText()).isEqualTo("CLIENT_REPRESENTATIVE");
+        assertThat(body.path("activeScope").path("legalEntityCode").asText()).isEqualTo("CGD");
+    }
+
+    @Test
     void remoteClient_termCurrenciesComeFromItsEffectiveEnablementAndTheHubRates() throws Exception {
         asCgdClientRepresentative();
         enableEurThreeMonthOnOnboardedHubInstitution();

@@ -8,6 +8,7 @@ import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.domain.exception.InvalidStatusTransitionException;
 import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.exception.UnauthorizedTraderException;
+import com.mmx.order.domain.exception.UnauthorizedUserException;
 import com.mmx.order.domain.model.ExternalOrderReference;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.MoneyMarketOrder;
@@ -18,6 +19,9 @@ import com.mmx.order.domain.model.PortfolioNumber;
 import com.mmx.order.domain.model.Tenor;
 import com.mmx.order.domain.model.TraderId;
 import org.junit.jupiter.api.BeforeEach;
+import com.mmx.order.application.port.in.ScopeContext;
+import com.mmx.order.application.port.out.ScopeContextProvider;
+import com.mmx.order.domain.model.Role;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,11 +64,20 @@ class AssignmentServiceTest {
     @Mock
     Clock clock;
 
+    @Mock
+    ScopeContextProvider scopeContextProvider;
+
+    private static final ScopeContext TRADER_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("LOC"), Role.TRADER);
+    private static final ScopeContext CLIENT_SCOPE =
+            new ScopeContext(new com.mmx.order.domain.model.LegalEntityCode("PAR"), Role.CLIENT_REPRESENTATIVE);
+
     @InjectMocks
     AssignmentService subject;
 
     @BeforeEach
     void freezeClock() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(TRADER_SCOPE);
         when(clock.now()).thenReturn(FIXED_NOW);
         when(clock.today()).thenReturn(TODAY);
     }
@@ -145,4 +158,16 @@ class AssignmentServiceTest {
                 TODAY);
     }
 
+
+    @Test
+    void assign_and_unassign_asClientRepresentative_areForbidden() {
+        when(scopeContextProvider.requireActiveScope()).thenReturn(CLIENT_SCOPE);
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> subject.assign(new AssignOrderCommand(id, TRADER_A)))
+                .isInstanceOf(UnauthorizedUserException.class);
+        assertThatThrownBy(() -> subject.unassign(new UnassignOrderCommand(id, TRADER_A)))
+                .isInstanceOf(UnauthorizedUserException.class);
+        org.mockito.Mockito.verifyNoInteractions(orderRepository);
+    }
 }

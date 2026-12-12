@@ -55,6 +55,13 @@ public interface OrderRepository {
             int page,
             int size);
 
+    /**
+     * A TradingClient's own orders of one type, newest first ({@code created_at} desc). An empty
+     * {@code statuses} set means all statuses.
+     */
+    OrderPage findClientOrders(
+            LegalEntityCode legalEntityCode, OrderType orderType, Set<OrderStatus> statuses, int page, int size);
+
     List<MoneyMarketOrder> findByAssignedTraderIdAndStatus(
             LegalEntityCode legalEntityCode, TraderId traderId, OrderStatus status);
 

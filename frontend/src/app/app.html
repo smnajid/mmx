@@ -18,6 +18,15 @@
           Desk
         </a>
       }
+      @if (showOrdersEntry()) {
+        <a
+          routerLink="/client/orders"
+          class="header-link"
+          [class.active]="ordersLinkActive()"
+        >
+          Orders
+        </a>
+      }
       <a
         routerLink="/settings"
         class="header-link"
@@ -32,13 +41,15 @@
         <span class="scope-label">Scope</span>
         <select
           class="scope-select"
-          [value]="activeScopeKey()"
           (change)="onScopeChange($event)"
           aria-label="Active legal entity and role"
           data-testid="scope-switcher"
         >
           @for (scope of user.heldScopes(); track user.scopeKey(scope)) {
-            <option [value]="user.scopeKey(scope)">{{ scopeLabel(scope) }}</option>
+            <option
+              [value]="user.scopeKey(scope)"
+              [selected]="user.scopeKey(scope) === activeScopeKey()"
+            >{{ scopeLabel(scope) }}</option>
           }
         </select>
       </label>

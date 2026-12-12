@@ -14,7 +14,7 @@ Related: the server's default scope (when none is active) is the user's first he
   - Re-scoping to a held scope of another Organisation is rejected (403), like an unheld scope.
   - **BREAKING** (behavioural): a client that re-scoped a deployment to a foreign-Organisation scope now gets 403. No shipped UI or script does this.
 - **Client order view (new, read-only):** add `GET /api/v1/orders/client?orderType=TERM|ON_CALL[&status=…][&page&size]`. For an active **ClientRepresentative** scope, it lists the active TradingClient's own client-side orders, newest first, with an optional status filter. A Trader is refused (403).
-  - Order detail (`GET /api/v1/orders/{orderId}`, already entity-scoped) is explicitly readable by a ClientRepresentative for its own orders, read-only. Mutations (assign, execute, cancel, reject) stay Trader-only.
+  - Order detail (`GET /api/v1/orders/{orderId}`, already entity-scoped) is explicitly readable by a ClientRepresentative for its own orders, read-only. Mutations (assign, unassign, update, execute, cancel, reject) stay Trader-only.
 - **UI (`frontend/`):**
   - The shell switcher loads held scopes and the active scope from the server instead of the hard-coded list.
   - A ClientRepresentative gets an **Orders** header entry beside Settings, and lands on it after selecting a client scope. The Orders page has ON-CALL / Term tabs and a status filter. Rows open a read-only order detail.

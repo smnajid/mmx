@@ -7,6 +7,7 @@ import com.mmx.order.adapter.out.persistence.JpaOrderRepository;
 import com.mmx.order.adapter.out.persistence.mapper.OrderPersistenceMapper;
 import com.mmx.order.adapter.out.persistence.repository.SpringDataAuditLogRepository;
 import com.mmx.order.adapter.out.persistence.repository.SpringDataOrderRepository;
+import com.mmx.order.application.port.in.ClientOrderQueries;
 import com.mmx.order.application.port.in.DeskOrderQueries;
 import com.mmx.order.application.port.in.MarkOrderAccountedUseCase;
 import com.mmx.order.application.port.in.UpdateAssignedOrderUseCase;
@@ -16,6 +17,7 @@ import com.mmx.order.application.service.ExecuteOrderService;
 import com.mmx.order.application.service.IntakeService;
 import com.mmx.order.application.service.MarkOrderAccountedService;
 import com.mmx.order.application.service.OrderLifecycleService;
+import com.mmx.order.application.service.ClientOrderQueryService;
 import com.mmx.order.application.service.DeskOrderQueryService;
 import com.mmx.order.application.service.RemoteRoutedOrderIntake;
 import com.mmx.order.application.service.RoutedOrderIntake;
@@ -65,7 +67,8 @@ public class OrderModuleConfiguration {
             ExecutionHandoffOutbox executionHandoffOutbox,
             RoutedOrderOutcomePropagation routedOrderOutcomePropagation,
             RoutingOutcomeOutbox routingOutcomeOutbox,
-            RoutedPairLocalityResolver routedPairLocalityResolver) {
+            RoutedPairLocalityResolver routedPairLocalityResolver,
+            ScopeContextProvider scopeContextProvider) {
         return new ExecuteOrderService(
                 orderRepository,
                 institutionRepository,
@@ -76,7 +79,8 @@ public class OrderModuleConfiguration {
                 executionHandoffOutbox,
                 routedOrderOutcomePropagation,
                 routingOutcomeOutbox,
-                routedPairLocalityResolver);
+                routedPairLocalityResolver,
+                scopeContextProvider);
     }
 
     /**
@@ -146,8 +150,17 @@ public class OrderModuleConfiguration {
     }
 
     @Bean
-    public AssignmentService assignmentService(OrderRepository orderRepository, AuditLogger auditLogger, Clock clock) {
-        return new AssignmentService(orderRepository, auditLogger, clock);
+    public AssignmentService assignmentService(
+            OrderRepository orderRepository,
+            AuditLogger auditLogger,
+            Clock clock,
+            ScopeContextProvider scopeContextProvider) {
+        return new AssignmentService(orderRepository, auditLogger, clock, scopeContextProvider);
+    }
+
+    @Bean
+    public ClientOrderQueries clientOrderQueries(OrderRepository orderRepository) {
+        return new ClientOrderQueryService(orderRepository);
     }
 
     @Bean
@@ -156,9 +169,15 @@ public class OrderModuleConfiguration {
             ManagedCurrencyRepository managedCurrencyRepository,
             OpenPositionPort openPositionPort,
             AuditLogger auditLogger,
-            Clock clock) {
+            Clock clock,
+            ScopeContextProvider scopeContextProvider) {
         return new UpdateOrderService(
-                orderRepository, managedCurrencyRepository, openPositionPort, auditLogger, clock);
+                orderRepository,
+                managedCurrencyRepository,
+                openPositionPort,
+                auditLogger,
+                clock,
+                scopeContextProvider);
     }
 
     @Bean
@@ -168,14 +187,16 @@ public class OrderModuleConfiguration {
             Clock clock,
             RoutedOrderOutcomePropagation routedOrderOutcomePropagation,
             RoutingOutcomeOutbox routingOutcomeOutbox,
-            RoutedPairLocalityResolver routedPairLocalityResolver) {
+            RoutedPairLocalityResolver routedPairLocalityResolver,
+            ScopeContextProvider scopeContextProvider) {
         return new OrderLifecycleService(
                 orderRepository,
                 auditLogger,
                 clock,
                 routedOrderOutcomePropagation,
                 routingOutcomeOutbox,
-                routedPairLocalityResolver);
+                routedPairLocalityResolver,
+                scopeContextProvider);
     }
 
     /**

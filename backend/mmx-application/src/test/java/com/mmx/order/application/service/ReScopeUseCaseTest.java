@@ -5,7 +5,10 @@ import com.mmx.order.application.port.in.ScopeContext;
 import com.mmx.order.application.port.out.ActiveScopeStore;
 import com.mmx.order.application.port.out.MmxUserRepository;
 import com.mmx.order.domain.exception.UnauthorizedUserException;
+import com.mmx.order.application.support.InMemoryLegalEntityRepository;
+import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
+import com.mmx.order.domain.model.OrganisationCode;
 import com.mmx.order.domain.model.MmxUser;
 import com.mmx.order.domain.model.MmxUserId;
 import com.mmx.order.domain.model.Role;
@@ -46,11 +49,23 @@ class ReScopeUseCaseTest {
     @Mock
     ActiveScopeStore activeScopeStore;
 
+    static final OrganisationCode LODH = new OrganisationCode("LODH");
+    static final OrganisationCode CGEG = new OrganisationCode("CGEG");
+    static final UserScope CGD_CLIENT =
+            new UserScope(new LegalEntityCode("CGD"), Role.CLIENT_REPRESENTATIVE);
+
     ReScopeUseCase subject;
 
     @BeforeEach
     void setUp() {
-        subject = new ReScopeService(mmxUserRepository, activeScopeStore);
+        LegalEntity loc = LegalEntity.tradingHub(new LegalEntityCode("LOC"), LODH);
+        InMemoryLegalEntityRepository legalEntities =
+                new InMemoryLegalEntityRepository()
+                        .put(loc)
+                        .put(LegalEntity.tradingClient(new LegalEntityCode("PAR"), LODH, loc))
+                        .put(LegalEntity.tradingClient(new LegalEntityCode("SIN"), LODH, loc))
+                        .put(LegalEntity.tradingClient(new LegalEntityCode("CGD"), CGEG, loc));
+        subject = new ReScopeService(mmxUserRepository, activeScopeStore, LODH, legalEntities);
     }
 
     @Test
@@ -76,6 +91,19 @@ class ReScopeUseCaseTest {
         when(mmxUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> subject.reScope(USER_ID, LOC_TRADER.legalEntityCode(), LOC_TRADER.role()))
+                .isInstanceOf(UnauthorizedUserException.class);
+
+        assertThat(user.getActiveScope()).isEqualTo(PAR_CLIENT);
+        verify(mmxUserRepository, never()).save(any());
+        verify(activeScopeStore, never()).setActiveScope(any(), any());
+    }
+
+    @Test
+    void reScope_toHeldForeignOrganisationScope_rejectedAndActiveScopeUnchanged() {
+        MmxUser user = MmxUser.withActiveScope(USER_ID, Set.of(PAR_CLIENT, CGD_CLIENT), PAR_CLIENT);
+        when(mmxUserRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> subject.reScope(USER_ID, CGD_CLIENT.legalEntityCode(), CGD_CLIENT.role()))
                 .isInstanceOf(UnauthorizedUserException.class);
 
         assertThat(user.getActiveScope()).isEqualTo(PAR_CLIENT);

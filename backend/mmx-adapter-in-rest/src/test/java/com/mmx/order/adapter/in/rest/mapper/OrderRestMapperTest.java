@@ -49,6 +49,28 @@ class OrderRestMapperTest {
     }
 
     @Test
+    void toSummary_carriesExecutedRateAndRejectionReasonWhenSet() {
+        var executed = mapper.toSummary(executedWithHandoff());
+        assertThat(executed.getExecutedRate()).isEqualTo(3.55);
+        assertThat(executed.getRejectionReason()).isNull();
+
+        var received = mapper.toSummary(receivedTerm());
+        assertThat(received.getExecutedRate()).isNull();
+        assertThat(received.getRejectionReason()).isNull();
+    }
+
+    @Test
+    void toSummary_carriesRejectionReasonForRejectedOrder() {
+        MoneyMarketOrder order = receivedTerm();
+        order.rejectAsRoutingFailure("Hub unreachable", NOW);
+
+        var summary = mapper.toSummary(order);
+
+        assertThat(summary.getStatus().name()).isEqualTo("REJECTED");
+        assertThat(summary.getRejectionReason()).isEqualTo("Hub unreachable");
+    }
+
+    @Test
     void toDetails_mapsExecutionBlockWithoutHandoffField() {
         MoneyMarketOrder order = executedWithHandoff();
 

@@ -36,7 +36,7 @@ The system SHALL expose `GET /api/v1/orders/client` (`contracts/002-trader-order
 
 ### Requirement: ClientRepresentative reads its own order detail read-only
 
-The order detail operation (`GET /api/v1/orders/{orderId}`) SHALL serve a ClientRepresentative the detail of an order of its **active** TradingClient. It SHALL answer not found for any other LegalEntity's order, as for every scope. No trader action (assign, unassign, execute, cancel, reject) SHALL be permitted to a ClientRepresentative.
+The order detail operation (`GET /api/v1/orders/{orderId}`) SHALL serve a ClientRepresentative the detail of an order of its **active** TradingClient. It SHALL answer not found for any other LegalEntity's order, as for every scope. No trader action (assign, unassign, update, execute, cancel, reject) SHALL be permitted to a ClientRepresentative.
 
 #### Scenario: ClientRepresentative opens its routed order
 

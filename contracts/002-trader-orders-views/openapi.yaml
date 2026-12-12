@@ -62,6 +62,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/session/scopes:
+    get:
+      tags: [Session]
+      summary: List the held scopes of the user and the active scope
+      description: |
+        Returns the (LegalEntity, role) scopes the user holds **on this deployment's Organisation**
+        only (scopes of LegalEntities owned by another Organisation are omitted), plus the currently
+        active scope.
+      operationId: listHeldScopes
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+      responses:
+        "200":
+          description: Held scopes on this Organisation and the active scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HeldScopesResponse"
+        "403":
+          description: Unknown user (rejected by the user-scope filter, as on every session-scoped operation)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/orders:
     post:
       tags: [Intake]
@@ -112,6 +137,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/orders/oncall/received:
     get:
@@ -132,6 +163,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/orders/term/assigned:
     get:
@@ -154,6 +191,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/orders/oncall/assigned:
     get:
@@ -175,6 +218,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/orders/term/executed:
     get:
@@ -192,6 +241,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/orders/oncall/executed:
     get:
@@ -209,6 +264,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/back-office/orders/{orderId}/accounted:
     post:
@@ -368,6 +429,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/orders/client:
+    get:
+      tags: [Orders]
+      summary: List the active TradingClient's own client-side orders
+      description: |
+        Returns the **client-side** orders of the active TradingClient (the LegalEntity of the session
+        scope), restricted to the given `orderType`, newest first by creation time. `status` is optional
+        and repeatable (`status=ROUTED&status=EXECUTED`); an empty filter means all statuses.
+        Requires the active role to be **CLIENT_REPRESENTATIVE**; a Trader scope gets 403.
+      operationId: listClientOrders
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+        - name: orderType
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/OrderType"
+        - name: status
+          in: query
+          required: false
+          description: Repeatable status filter; omit for all statuses.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/OrderStatus"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "200":
+          description: Paged client-side orders of the active TradingClient, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not ClientRepresentative
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/orders/{orderId}:
     get:
       tags: [Orders]
@@ -417,7 +521,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Caller is not the assigned Trader
+          description: Active role is not Trader, or caller is not the assigned Trader
           content:
             application/json:
               schema:
@@ -450,6 +554,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderDetailsResponse"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Order not found
           content:
@@ -479,7 +589,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OrderDetailsResponse"
         "403":
-          description: Caller is not the assigned Trader
+          description: Active role is not Trader, or caller is not the assigned Trader
           content:
             application/json:
               schema:
@@ -517,6 +627,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderSummaryPage"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /api/v1/orders/{orderId}/execute:
     post:
@@ -546,7 +662,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Caller is not the assigned Trader
+          description: Active role is not Trader, or caller is not the assigned Trader
           content:
             application/json:
               schema:
@@ -579,6 +695,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderDetailsResponse"
+        "403":
+          description: Active role is not Trader
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Order not found
           content:
@@ -620,7 +742,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Caller is not the assigned Trader (when order is ASSIGNED)
+          description: Active role is not Trader, or caller is not the assigned Trader (when order is ASSIGNED)
           content:
             application/json:
               schema:
@@ -1166,6 +1288,17 @@ components:
         role:
           $ref: "#/components/schemas/UserRole"
 
+    HeldScopesResponse:
+      type: object
+      required: [heldScopes, activeScope]
+      properties:
+        heldScopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReScopeResponse"
+        activeScope:
+          $ref: "#/components/schemas/ReScopeResponse"
+
     OrderSummaryResponse:
       type: object
       required:
@@ -1243,6 +1376,15 @@ components:
             `PUBLISHED` = producer ack received, `FAILED` = publish retries exhausted).
             Omitted when null or when status is not EXECUTED (omit-null serialization).
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+        executedRate:
+          type: number
+          format: double
+          nullable: true
+          description: Present when the order is executed (client-side orders carry the hub's executed rate).
+        rejectionReason:
+          type: string
+          nullable: true
+          description: Present when the order is rejected.
 
     HandoffStatus:
       type: string

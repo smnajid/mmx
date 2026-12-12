@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** In-memory {@link LegalEntityRepository} for application tests. */
+/** In-memory {@link LegalEntityRepository} for application tests. Unregistered codes are treated as members of any Organisation. */
 public final class InMemoryLegalEntityRepository implements LegalEntityRepository {
 
     private final Map<LegalEntityCode, LegalEntity> store = new LinkedHashMap<>();
@@ -33,6 +33,7 @@ public final class InMemoryLegalEntityRepository implements LegalEntityRepositor
 
     @Override
     public boolean belongsToOrganisation(LegalEntityCode code, OrganisationCode organisationCode) {
-        return true;
+        LegalEntity entity = store.get(code);
+        return entity == null || entity.getOrganisationCode().equals(organisationCode);
     }
 }

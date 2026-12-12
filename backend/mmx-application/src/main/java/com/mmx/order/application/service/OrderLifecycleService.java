@@ -8,6 +8,7 @@ import com.mmx.order.application.port.out.AuditLogger;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RoutedPairLocalityResolver;
+import com.mmx.order.application.port.out.ScopeContextProvider;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
 import com.mmx.order.domain.exception.InvalidOrderException;
 import com.mmx.order.domain.exception.OrderNotFoundException;
@@ -25,6 +26,7 @@ public final class OrderLifecycleService implements CancelOrderUseCase, RejectOr
     private final RoutedOrderOutcomePropagation routedOrderOutcomePropagation;
     private final RoutingOutcomeOutbox routingOutcomeOutbox;
     private final RoutedPairLocalityResolver routedPairLocalityResolver;
+    private final ScopeContextProvider scopeContextProvider;
 
     public OrderLifecycleService(
             OrderRepository orderRepository,
@@ -32,17 +34,20 @@ public final class OrderLifecycleService implements CancelOrderUseCase, RejectOr
             Clock clock,
             RoutedOrderOutcomePropagation routedOrderOutcomePropagation,
             RoutingOutcomeOutbox routingOutcomeOutbox,
-            RoutedPairLocalityResolver routedPairLocalityResolver) {
+            RoutedPairLocalityResolver routedPairLocalityResolver,
+            ScopeContextProvider scopeContextProvider) {
         this.orderRepository = orderRepository;
         this.auditLogger = auditLogger;
         this.clock = clock;
         this.routedOrderOutcomePropagation = routedOrderOutcomePropagation;
         this.routingOutcomeOutbox = routingOutcomeOutbox;
         this.routedPairLocalityResolver = routedPairLocalityResolver;
+        this.scopeContextProvider = scopeContextProvider;
     }
 
     @Override
     public MoneyMarketOrder cancel(CancelOrderCommand command) {
+        DeskRoleGuard.requireTrader(scopeContextProvider.requireActiveScope());
         MoneyMarketOrder order =
                 orderRepository
                         .findById(command.orderId())
@@ -66,6 +71,7 @@ public final class OrderLifecycleService implements CancelOrderUseCase, RejectOr
 
     @Override
     public MoneyMarketOrder reject(RejectOrderCommand command) {
+        DeskRoleGuard.requireTrader(scopeContextProvider.requireActiveScope());
         validateReject(command);
         MoneyMarketOrder order =
                 orderRepository
