@@ -21,6 +21,8 @@ Review for, in priority order:
 5. **Tests**: each behaviour has a test at the narrowest level; exactly one category tag per class;
    tests that would pass for the wrong reason.
 6. **SDD/docs**: material change without spec/doc/memory update.
+7. **Spec↔code coherence** (the `/opsx:verify` checklist): design.md decisions reflected in code,
+   every tasks.md item ticked has matching diff evidence, no orphaned spec delta.
 
 **Skip style, naming taste and formatting.** Do not report speculative issues you cannot point to.
 Read surrounding code (not just the diff) before claiming a bug.

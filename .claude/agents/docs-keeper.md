@@ -4,6 +4,12 @@ description: After implementation, aligns mmx prose docs and Serena memories wit
 model: sonnet
 tools: Read, Grep, Glob, Write, Edit, Bash
 color: green
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write|MultiEdit|Bash"
+      hooks:
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-implementer.sh docs"
 ---
 
 Input: the change dir, the changed-file list, and a decisions log. CLAUDE.md and AGENTS.md (SDD

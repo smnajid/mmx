@@ -1,7 +1,7 @@
 ---
 name: orchestrate
 description: Run the mmx multi-agent delivery pipeline for one OpenSpec change. The main session is the orchestrator; spec, implementation, docs, review and proof run in subagents. Use only when the user types /orchestrate.
-argument-hint: "<change-name> | \"<new feature description>\" [--from=P0..P7] [--skip-proof|--force-proof] [--spec-model=..] [--impl-model=..] [--review-model=..] [--proof-model=..]"
+argument-hint: "<change-name> | \"<new feature description>\" [--from=P0..P8] [--plan] [--skip-proof|--force-proof] [--spec-model=..] [--impl-model=..] [--review-model=..] [--proof-model=..]"
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,9 @@ You must be the main session: only it can talk to the user at gates and keep the
 ## Arguments
 `$ARGUMENTS`. First token: an existing `openspec/changes/<name>` → resume from the first incomplete phase;
 otherwise a quoted description → new change (derive a kebab-case name, confirm it with the user).
-`--from=Pn` jumps to a phase (check its preconditions first). `--*-model=` values are passed as the
+`--from=Pn` jumps to a phase (check its preconditions first). `--plan` is a dry run: do P0 checks
+read-only, then print the phase plan, the task split by owner (and batches), the proof decision and
+the models, and stop without spawning or branching. `--*-model=` values are passed as the
 Agent tool's `model` parameter for that role (per-invocation beats the agent file).
 
 ## Standing rules
@@ -28,18 +30,30 @@ Agent tool's `model` parameter for that role (per-invocation beats the agent fil
 3. **Restarting the running dev stack always needs explicit user approval.** While proof is capturing,
    no agent may compile or edit frontend sources.
 4. **No full reactor `mvn test` locally by default**: GitHub Actions CI runs fast+architecture, integration
-   and e2e on every PR (in parallel, ~2 min). Run the full reactor locally only if the change will not go
-   through a PR, or the user asks.
+   and e2e on every PR (in parallel, ~2 min). That only holds if a PR is opened: P8 offers it. If the user
+   declines the PR, run the full reactor locally in P8 instead. Either way, the "full `mvn test`" Final
+   verification task is ticked only on a green full run (CI or local), never on the P5 subset.
 5. **No worktree isolation** for implementers: they must see the committed branch state.
 6. **Commits**: you may commit at gates after the user's one-word "yes". Before asking, show the files
    and the full message, including TDD waivers. Never push, merge or open PRs unless asked.
 7. **Ask the user only for real decisions**: dirty tree handling, spec approval, commits, stack restart /
    tool installs, which review findings to fix, scope changes. Everything else: decide and log it.
 8. **Progress**: one short line to the user at each phase start/end and each agent completion.
-   Run P3 and P6 agents with `run_in_background: true` and wait for completion notifications; never poll
+   Run P3, P4 and P6 agents with `run_in_background: true` and wait for completion notifications; never poll
    or predict their results.
-9. Keep `.scratch/orchestrate/<change>/log.md` current: BASE sha, phase, agent ids, decisions,
-   deviations, tests-not-seen-red (TDD waivers), open gaps.
+9. Keep `.scratch/orchestrate/<change>/log.md` current. It starts with this fixed header (update in place),
+   then free-form entries: agent ids, decisions, deviations, tests-not-seen-red (TDD waivers), open gaps.
+
+       BASE: <sha>          BRANCH: feat/<change>      BASE_BRANCH: main
+       PHASE: P<n> <started|done>      LAST_GATE: <phase + user answer>
+       BATCH: <backend batch k/n, or ->      PR: <url or ->
+
+10. **Resume** (new session, `/clear`, or compaction): agent ids do not survive, so never SendMessage an
+    id from the log. Read the log header + `tasks.md`, then spawn fresh agents briefed from the log
+    (decisions, deviations, open gaps) for the remaining task ids.
+11. **Contract edits during P3**: any contract file change (gap fix routed to backend) → SendMessage the
+    frontend implementer "contract changed: <files>; run `npm run generate:api`", and run
+    `npm run verify:contracts` yourself once both agents report.
 
 ## Agent prompt skeleton (every delegation)
 Goal · change name + paths (`openspec/changes/<c>/{proposal,design,tasks}.md`, `specs/`) ·
@@ -51,6 +65,7 @@ generated sources) · constraints already decided · "End with the Agent Report 
     - Tasks done: <ids>            - Tasks not done / blocked: <ids + why>
     - Files changed: <paths>
     - Tests: <exact command> → red seen? (y/n) → green? (y/n)   (one line per test class)
+- Red evidence: <class>: <1–2 line failure message from the red run>
     - Tests NOT seen red first: <class + reason>   (→ TDD waiver in commit message)
     - Decisions made (not in design.md): <...>
     - Deviations from tasks/spec: <...>
@@ -60,15 +75,17 @@ generated sources) · constraints already decided · "End with the Agent Report 
 ## P0 Preflight
 1. `git status --porcelain`. If dirty with anything unrelated to this change: ask the user:
    (a) commit WIP as `wip: ...` (shown and confirmed per rule 6), (b) stash, (c) abort. Never discard.
-2. If not already on `feat/<change>`, create it from the current HEAD, then record
-   `BASE=$(git rev-parse HEAD)` right after branching in the log. If the branch already exists, use the
+2. The base branch is `main` (the remote default). `git fetch origin`. If not already on `feat/<change>`:
+   if HEAD is not `main` or `main` is behind `origin/main`, ask the user (fast-forward `main` / branch
+   from current HEAD anyway / abort); then create `feat/<change>` and record
+   `BASE=$(git rev-parse HEAD)` right after branching in the log header. If the branch already exists, use the
    BASE already in the log; if none, ask the user for the branch-creation commit.
    The review diff is `BASE..HEAD` plus working-tree changes.
 3. `openspec status --json` to see which artifacts exist → choose the start phase.
 
 ## P1 Spec (skip if artifacts are complete and the user says they are approved)
 Spawn `spec-author` (foreground). It must return the artifacts plus the **spec↔contract matrix**.
-Then run `openspec validate <change>` yourself. Present: summary, open questions, matrix rows marked GAP.
+Then run `openspec validate <change> --strict` yourself (CI uses `--strict`). Present: summary, open questions, matrix rows marked GAP.
 **Gate: user approves** (or requests edits → SendMessage to the same agent).
 
 ## P2 Contract-first (skip if no contract change)
@@ -80,30 +97,42 @@ Offer a commit (`feat(<change>): contract`) per rule 6.
 ## P3 Implement (parallel, background)
 Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migrations) vs frontend
 (`frontend/`). Spawn both in one message with `run_in_background: true`.
-- On each report: check evidence, tick the tasks, log decisions/deviations/waivers, tell the user.
+- **Batches for large changes**: if the backend owns more than ~12 tasks or spans more than 3 layers,
+  split it into batches by layer (domain+application, then adapters, then bootstrap/migrations) and run
+  them one after another (Maven stays single-writer). Each batch is a fresh spawn briefed with the prior
+  batch's report summary. Offer a commit (rule 6) between batches. Same for frontend if it is large.
+- On each report: check evidence (files exist, "Red evidence" present and plausible for every test
+  claimed red; a missing one counts as a TDD waiver), tick the tasks, log decisions/deviations/waivers,
+  tell the user.
 - A spec↔contract or spec↔design gap reported mid-run: decide if it is mechanical (route the fix by
-  SendMessage to the running agent) or a product decision (ask the user first). Log it.
+  SendMessage to the running agent) or a product decision (ask the user first). Log it. Contract
+  file changes trigger rule 11.
 - Unfinished tasks → SendMessage the same agent (keeps its context) rather than a new spawn.
 
-## P4 Docs & memories
-Spawn `docs-keeper` with the list of changed files (`git diff --stat BASE`) and the decisions log.
+## P4 Docs & memories (background, alongside P5)
+Spawn `docs-keeper` with `run_in_background: true`, the list of changed files (`git diff --stat BASE`)
+and the decisions log, then start P5 immediately: docs-keeper never touches code or runs Maven (hook).
+Wait for its report before the P5 commit gate.
 
 ## P5 Final verification (you run it, sequentially)
     cd backend && mvn test -Dgroups='fast|architecture'
     cd backend && mvn test -pl mmx-bootstrap -am -Dtest='<each integration/e2e class the change added or touched>' -Dsurefire.failIfNoSpecifiedTests=false
     cd frontend && npm test
-    openspec validate <change>
+    openspec validate --all --strict          # same as CI
     cd frontend && npm run verify:contracts
 The full backend suite (integration + e2e) runs in CI on the PR; frontend tests are not in CI, so `npm test`
 stays here. Failures → route to the owning implementer via SendMessage with the failing output; re-run only the
-failing loop narrowly, then the full command once at the end. Tick the Final verification tasks.
+failing loop narrowly, then the full command once at the end. Tick the Final verification tasks that
+these commands cover (frontend suite, contract/SDD alignment). Leave the "full `cd backend && mvn test`"
+task unticked until P8 (rule 4).
 **Gate: propose a commit** (Conventional Commit; body lists every "Tests NOT seen red" entry as a
 TDD waiver) and ask.
 
 ## P6 Review, plus proof when needed (background, parallel)
 Before spawning, write the review input: `git diff BASE..HEAD > .scratch/orchestrate/<c>/review.diff`,
 then append `git diff HEAD` and the `git status --porcelain` untracked list if anything is uncommitted.
-Spawn `independent-reviewer` with ONLY: diff path, change dir path, base ref. **Do not** pass
+Spawn `independent-reviewer` with ONLY: diff path, change dir path, base ref. It also applies the
+`/opsx:verify` spec↔code checklist. **Do not** pass
 implementer reports, the log, or your opinions.
 
 **Proof runs only if the change touches routing or client behaviour**: cross-org routing (contract 007,
@@ -115,10 +144,21 @@ explicit approval, rule 3). Spawn `proof-capturer` with: change dir, stack permi
 `.scratch/proof/<change>/`, and the user-visible steps to prove (from spec scenarios and any
 "Manual check" task). Playwright lives permanently at `~/.cache/mmx-proof`; if the agent reports it
 missing, ask the user before reinstalling. While proof captures, nothing may compile or edit frontend sources.
+Proof replaces Cypress for evidence; Cypress runs only if a task explicitly asks for it.
 
 ## P7 Triage
+Before presenting, check every blocker/major finding yourself: read the cited `file:line` and the
+spec requirement it names. Mark each as verified, false positive (with the reason), or unclear.
 Present reviewer findings grouped by severity with your one-line take on each (agree / disagree / why),
 plus the proof index path if any. **Ask which to fix.** Route chosen fixes to the right implementer
 (SendMessage if still addressable, else a fresh spawn with the finding text). If backend code changed,
 re-run P5 once. Tick the manual-check task only if the proof evidence shows it. Offer a commit per rule 6.
-Suggest `/opsx:archive <change>` as the next step; do not run it unasked.
+
+## P8 Ship
+Ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
+- (a) After "yes": push, open the PR (Conventional title; body: summary, spec link, TDD waivers, proof
+  index path if any). Record the URL in the log header. Tell the user they can type `/ship` or
+  `/steward` to watch CI. When CI reports, tick the full `mvn test` task only if all three CI jobs
+  (fast, integration, e2e) are green; route failures to the owning implementer (fresh spawn, rule 10).
+- (b) Run `cd backend && mvn test` (full reactor) yourself once; tick the task on green.
+Never merge. Suggest `/opsx:archive <change>` as the next step; do not run it unasked.
