@@ -39,6 +39,8 @@ mmx-bootstrap → {adapter-in-rest, adapter-out-persistence, adapter-out-messagi
 
 ## Commands
 
+Multi-agent delivery: `/orchestrate <change | "description">` (playbook in `.claude/skills/orchestrate/`); launching the app: `run-mmx` skill.
+
 Backend test loops: use the map in AGENTS.md. Other backend commands:
 
 ```bash
