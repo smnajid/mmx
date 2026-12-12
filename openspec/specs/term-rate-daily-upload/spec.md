@@ -5,6 +5,7 @@
 Trader-only bulk intake of daily Term rates: authenticated CSV upload with strict header, row-grain, trading-day and reference-data validation, per-day query and trading-day listing, sample CSV download, contract-first REST, and hub-owned / client-read-only scoping.
 
 ## Requirements
+
 ### Requirement: Upload Term rates from CSV
 
 The system SHALL expose an authenticated trader operation to upload a UTF-8 comma-separated CSV file via `POST /api/v1/settings/term-rates/upload` (`multipart/form-data`, field `file`). The file MUST include a header row with case-sensitive columns: `tradingDate`, `institutionCode`, `currency`, `tenor`, `rate`. The system SHALL parse all data rows and validate them before persisting.
@@ -184,6 +185,8 @@ Term rate **management** UI MUST NOT appear on order detail screens. The trader 
 - **WHEN** the selected trading day already has rates and the trader initiates upload
 - **THEN** the UI requires confirmation explaining whole-day replace before sending the upload request
 
+---
+
 ### Requirement: Term rates REST is contract-first
 
 HTTP paths, request bodies, response schemas, and error shapes for Term rate settings SHALL be defined only in `contracts/005-term-rate-settings/openapi.yaml` and prose mirror `api-v1.md`. Server controllers SHALL implement generated API interfaces; the Angular client SHALL call the published contract.
@@ -197,15 +200,14 @@ HTTP paths, request bodies, response schemas, and error shapes for Term rate set
 
 ### Requirement: Term rates are hub-owned and client-read-only
 
-Term rates SHALL be owned and managed by the TradingHub LegalEntity. A user with the Trader role on a TradingHub SHALL upload and replace term rate sets. A `ClientRepresentative` on a TradingClient SHALL read the connected hub's term rates for granted institutions (in-process, same deployment) and SHALL NOT upload, replace, or otherwise mutate term rates. A TradingClient's indicative-rate views for a proxy institution SHALL resolve to the hub's term rates for the referenced native institution.
+Term rates SHALL be owned and managed by the TradingHub LegalEntity. A user with the Trader role on a TradingHub SHALL upload and replace term rate sets. A `ClientRepresentative` on a TradingClient SHALL read the connected hub's term rates for its onboarded institutions (in-process for a local client, a live read for a remote client) and SHALL NOT upload, replace, or otherwise mutate term rates. A TradingClient's indicative-rate views for an onboarded institution SHALL resolve to the hub's term rates for the linked native institution.
 
 #### Scenario: ClientRepresentative reads the hub's term rates
 
-- **WHEN** a `ClientRepresentative` on `PAR` requests term rates for a trading day for proxy `BNP via LOC`
+- **WHEN** a `ClientRepresentative` on `PAR` requests term rates for a trading day for onboarded `BNP via LOC`
 - **THEN** the system returns `LOC`'s term rates for native institution `BNP` for the granted currencies (read-only)
 
 #### Scenario: ClientRepresentative cannot upload term rates
 
 - **WHEN** a `ClientRepresentative` on `PAR` attempts a term rate upload
 - **THEN** the system rejects the request with an authorisation error and no term rates are changed
-

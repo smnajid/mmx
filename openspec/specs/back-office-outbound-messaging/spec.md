@@ -4,6 +4,7 @@
 
 Contract-first asynchronous integration from mmx toward the back-office: transactional outbox, Kafka relay, retry/FAILED semantics, and thin handoff DTO governance.
 ## Requirements
+
 ### Requirement: Product and integration communication is contract-first (sync and async)
 
 All wire formats used for **product** communication (Trader HTTP API) and **integration** communication (mmx-published Kafka toward back-office) for this capability SHALL be defined **first** in machine-readable contracts before implementation ships. **Synchronous** HTTP MUST use the canonical **OpenAPI 3** document (`contracts/002-trader-orders-views/openapi.yaml`) with prose mirror `api-v1.md`. **Asynchronous** Kafka messages MUST use the canonical **AsyncAPI 3.0** document (`contracts/002-trader-orders-views/asyncapi.yaml`) with prose mirror `asyncapi-v1.md`. Prose mirrors MUST NOT be the sole source of truth. Runtime request, response, and message bodies MUST conform to the published contracts in the **same delivery** as behavioural changes.
@@ -85,12 +86,23 @@ On publish failure, the relay SHALL increment `publish_attempts` and retry while
 
 ### Requirement: OrderExecutedV1 is a thin handoff DTO with idempotent consumer semantics
 
-The `OrderExecutedV1` message SHALL include only fields required for back-office booking (per `asyncapi.yaml`). The `eventType` field SHALL be the constant `OrderExecutedV1`. For a **routed trade**, the message SHALL additionally carry a routing-context block: `routingId`, `originatingLegalEntityCode`, `clientOrderId`, `clientPortfolioNumber`, and `clientCounterparty`, so the back office can build both the hub-side and the originating client-side contracts and correlate contract reversal/replace by `routingId` without reading any MMX routing table. These routing-context fields SHALL be **absent** for a native (non-routed) order. The back-office consumer contract (documented in `asyncapi-v1.md`) SHALL require idempotent processing keyed by `orderId`. mmx SHALL NOT require the consumer to call mmx HTTP APIs to obtain execution facts.
+The `OrderExecutedV1` message SHALL include only fields required for back-office booking (per `asyncapi.yaml`). The `eventType` field SHALL be the constant `OrderExecutedV1`.
+
+- **Every message** SHALL carry `institutionCode` and `counterpartyAccount`: the order's institution and its **counterparty account snapshot** for the order's OrderType, as it stood at execution, at the LegalEntity that owns the order.
+- **A routed trade** SHALL additionally carry a routing-context block: `routingId`, `originatingLegalEntityCode`, `clientOrderId`, `clientPortfolioNumber`, `clientCounterparty`, and `clientCounterpartyAccount` (the client's snapshot, taken at routing). With it, the back office can build both the hub-side and the originating client-side contracts, each against its own counterparty account, and correlate contract reversal/replace by `routingId`, without reading any MMX routing table.
+- **A native (non-routed) order** SHALL omit the routing-context fields.
+
+The new fields SHALL be backward-compatible optional properties in the schema. The back-office consumer contract (documented in `asyncapi-v1.md`) SHALL require idempotent processing keyed by `orderId`. MMX SHALL NOT require the consumer to call MMX HTTP APIs to obtain execution facts.
 
 #### Scenario: Message is self-contained for booking
 
 - **WHEN** a back-office consumer processes a valid `OrderExecutedV1` message for the first time
-- **THEN** it can book using fields in the message body without a follow-up mmx read
+- **THEN** it can book using fields in the message body, including `counterpartyAccount`, without a follow-up MMX read
+
+#### Scenario: Snapshot is not rewritten by a later account change
+
+- **WHEN** an order is executed while `LOC`'s Term counterparty account for `BNP` is `LOC-BNP-T`, and the account is changed before the outbox relay publishes
+- **THEN** the published message carries `counterpartyAccount` `LOC-BNP-T`
 
 #### Scenario: Duplicate delivery is safe
 
@@ -100,7 +112,10 @@ The `OrderExecutedV1` message SHALL include only fields required for back-office
 #### Scenario: Routed message carries routing context
 
 - **WHEN** a routed `OrderExecutedV1` is observed on `mmx.order.executed`
-- **THEN** its body includes the routing-context block whose `routingId` matches the link and whose `clientOrderId`, `clientPortfolioNumber`, and `clientCounterparty` are the originating client-side order's values
+- **THEN** its body includes the routing-context block, with the following values:
+  - `routingId` matches the link;
+  - `clientOrderId`, `clientPortfolioNumber`, and `clientCounterparty` are the originating client-side order's values;
+  - `clientCounterpartyAccount` is the client's snapshot stored on the hub-side order.
 
 #### Scenario: Native message omits routing context
 
@@ -122,6 +137,8 @@ The canonical `OrderExecutedV1` schema registered in Redpanda Schema Registry SH
 
 - **WHEN** a required field is removed from `OrderExecutedV1.json` and registration is attempted
 - **THEN** the Schema Registry rejects the registration with a compatibility error before the file can be deployed
+
+---
 
 ### Requirement: OnCall rate update is recorded in the transactional outbox
 
@@ -185,6 +202,8 @@ When a trader cancels a `PENDING_CONFIRMATION` segment, the system SHALL record 
 - **WHEN** the relay publishes the cancel notification
 - **THEN** the Kafka message key equals the canceled segment's `segmentId`
 
+---
+
 ### Requirement: Routed-order-outcome channel for cross-org outcome propagation
 
 For a remote routed order, the hub deployment SHALL emit cross-org outcome events on a dedicated **routed-order-outcome** Kafka channel, reusing the existing transactional-outbox + relay infrastructure. The topic SHALL be **owned by the hub deployment** and **suffixed with the hub's `OrganisationCode`** (e.g. `mmx.routed-order-outcome.LODH`); the client deployment SHALL hold a **consume-only ACL**. The channel SHALL carry a type-discriminated payload supporting `ACCEPTED` (non-terminal, emitted same-transaction as hub-side order creation in `AcceptRoutedHubOrderUseCase`), `EXECUTED`, `CANCELLED`, and `REJECTED` (trader-reject only). The outbox row for each event SHALL be committed in the **same database transaction** as the hub-side transition it mirrors (order creation for `ACCEPTED`; execute/cancel/reject for terminal outcomes). The `RoutingOutcomeV1` message SHALL carry `(originatingLegalEntityCode, routingId)` as the cross-boundary correlation key and SHALL NOT carry any deployment-internal order UUID. The relay SHALL publish keyed by `(originatingLegalEntityCode, routingId)`. This channel is distinct from `mmx.order.executed` (the back-office execution-handoff channel) and carries inter-deployment routing outcomes, not back-office booking facts.
@@ -214,3 +233,74 @@ For a remote routed order, the hub deployment SHALL emit cross-org outcome event
 - **WHEN** a remote hub-side order is executed
 - **THEN** the back-office `OrderExecutedV1` is published on `mmx.order.executed` (for back-office booking) AND a routing-outcome `EXECUTED` is published on `mmx.routed-order-outcome.LODH` (for the client-side order apply) — two distinct channels with distinct payloads
 
+---
+
+### Requirement: Institution export is recorded in the transactional outbox
+
+Whenever an institution's exported state changes, the system SHALL insert exactly one institution-export outbox row in the **same database transaction** as the change. The following changes trigger a row:
+
+- onboarding (hub-native or client);
+- re-onboarding;
+- a counterparty-account change;
+- client offboarding;
+- hub-institution deactivation or reactivation.
+
+The row's payload SHALL be the JSON serialisation of **`InstitutionUpdatedV1`** (per `asyncapi.yaml`), frozen at record time. A request that changes no exported field SHALL NOT record a row. Grant changes and client-enablement changes SHALL NOT record institution-export rows. The settings REST call SHALL succeed regardless of Kafka availability, and SHALL NOT call the back office synchronously.
+
+#### Scenario: Onboarding commits institution and export together
+
+- **WHEN** a ClientRepresentative on `PAR` onboards `BNP via LOC`
+- **THEN** the institution row and exactly one `InstitutionUpdatedV1` outbox row for `(PAR, BNP via LOC)` are committed together
+
+#### Scenario: Unchanged accounts record nothing
+
+- **WHEN** a Trader saves `BNP`'s counterparty accounts with the values already stored
+- **THEN** no institution-export outbox row is recorded
+
+#### Scenario: Export does not depend on Kafka
+
+- **WHEN** a Trader deactivates `BNP` while Kafka is unavailable
+- **THEN** the HTTP response is success and the export remains pending or becomes `FAILED` per relay rules, and the deactivation is not rolled back
+
+---
+
+### Requirement: Institution export is delivered only to the owning LegalEntity's back office
+
+The relay SHALL publish each `InstitutionUpdatedV1` to the topic of the institution's owning LegalEntity, `mmx.institution.{legalEntityCode}` (for example `mmx.institution.LOC` and `mmx.institution.PAR`). The message key SHALL be `institutionCode`. A LegalEntity's institution state SHALL NOT be published to another LegalEntity's topic. The relay SHALL follow the same producer-ack, retry, and terminal-`FAILED` rules as the other back-office outboxes.
+
+#### Scenario: Same bank, two LegalEntities, two topics
+
+- **WHEN** `LOC` changes `BNP`'s accounts and `PAR` changes `BNP via LOC`'s accounts
+- **THEN** `LOC`'s event is published only to `mmx.institution.LOC` and `PAR`'s only to `mmx.institution.PAR`
+
+#### Scenario: Row marked SENT only after ack
+
+- **WHEN** the relay publishes an `InstitutionUpdatedV1` and the broker acknowledges it
+- **THEN** the outbox row is marked `SENT`; without an acknowledgement it stays pending for retry
+
+---
+
+### Requirement: InstitutionUpdatedV1 is a full-state DTO with latest-wins consumer semantics
+
+`InstitutionUpdatedV1` SHALL carry the institution's **full exported state**, not a delta:
+
+- `eventId`, and `eventType` (the constant `InstitutionUpdatedV1`);
+- `legalEntityCode`, `institutionCode`, `displayName`;
+- `hubLegalEntityCode` and `hubInstitutionCode`: present for a client-onboarded institution, absent for a hub-native one;
+- `termCounterpartyAccount` and `onCallCounterpartyAccount`: nullable;
+- `closedToNewBusiness`;
+- `changeReason`: one of `ONBOARDED`, `REONBOARDED`, `ACCOUNTS_CHANGED`, `OFFBOARDED`, `DEACTIVATED`, `REACTIVATED`;
+- `version`: strictly increasing per `(legalEntityCode, institutionCode)`;
+- `occurredAt`.
+
+The consumer contract (documented in `asyncapi-v1.md`) SHALL require latest-wins processing by `version`, ignoring any message whose `version` is not greater than the last applied one. When `closedToNewBusiness` is true, it SHALL tell the back office to open no new contracts while continuing to service existing ones.
+
+#### Scenario: Offboarding export carries full state
+
+- **WHEN** `PAR` offboards `BNP via LOC`, which has Term account `PAR-BNP-T` and no OnCall account
+- **THEN** the message carries `closedToNewBusiness` true, `changeReason` `OFFBOARDED`, `termCounterpartyAccount` `PAR-BNP-T`, `onCallCounterpartyAccount` null, and hub link `(LOC, BNP)`
+
+#### Scenario: Out-of-order delivery is safe
+
+- **WHEN** the consumer receives version 3 and then a redelivered version 2 of `(PAR, BNP via LOC)`
+- **THEN** version 2 is ignored per the documented consumer contract

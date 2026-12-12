@@ -103,7 +103,7 @@ mmx-bootstrap
 | `mmx-adapter-in-rest` | REST controllers, mappers, `GlobalExceptionHandler` | HTTP surface (thin — no business rules) |
 | `mmx-adapter-out-persistence` | JPA entities, Spring Data repos, `Jpa*Repository` adapters, `RequestScopeContextProvider` | DB mapping, Flyway-backed tables, tenancy-scoped queries |
 | `mmx-adapter-out-messaging` | Outbox, handoff relay workers, payload mappers | Async back-office publish; institution export (`InstitutionExportOutboxAdapter`, `InstitutionUpdatedV1PayloadMapper`, `InstitutionExportRelay`/`InstitutionExportRelayWorker`, toggle `mmx.institution.outbox.relay-enabled`) |
-| `mmx-adapter-out-integration` | `UuidReferenceGenerator`, cross-org REST adapters | Reference generation, leg-A client, `RemoteHubInstitutionCatalog` (remote client's read of the hub's `/cross-org/reference/institutions`) |
+| `mmx-adapter-out-integration` | `UuidReferenceGenerator`, cross-org REST adapters | Reference generation, leg-A client, `RemoteHubInstitutionCatalog` (remote client's read of the hub's `/cross-org/reference/institutions`), `RemoteManagedCurrencyRepository` / `RemoteDelegatedGrantRepository`, `RemoteTermRateRepository` + read-only `RemoteOnCallRateRepository` (PM order-creation rates from the hub's grant-scoped `/cross-org/reference/term-rates/latest` and `/oncall-segments`; a failed hub read throws `HubReferenceDataUnavailableException` → 503) |
 | `mmx-bootstrap` | `*ModuleConfiguration`, transactional use-case wrappers, `application.yml` | Wiring beans, Flyway migrations |
 
 **Package root:** `com.mmx.order` in all modules.
@@ -278,7 +278,9 @@ cd frontend && npm run e2e
 
 # Cross-org two-deployment stack (CGD@CGEG client :8082 → LOC@LODH hub :8080, identity stub :8090)
 ./mmx-cross-org-start.sh [--frontend]        # profiles: application-lodh.yml / application-cgeg.yml
-./scripts/cross-org-smoke.sh                 # end-to-end order-flow check (intake → leg A → execute → leg B)
+./scripts/cross-org-smoke.sh                 # live-stack order flow: CGEG order-creation API → intake → leg A → execute → leg B
+# Same flow as an automated two-deployment e2e test (LODH + CGEG in one JVM, Testcontainers Postgres + Kafka):
+cd backend && mvn test -pl mmx-bootstrap -am -Dtest=CrossOrgOrderFlowE2ETest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 ---

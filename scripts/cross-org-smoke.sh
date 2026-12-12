@@ -7,7 +7,9 @@
 #   1. hub reference data (currency, institution + LOC counterparty accounts, delegated grant for CGD) on LODH
 #   2. client onboarding on CGEG: the ClientRepresentative reads the LODH grant live, onboards the granted
 #      institution with CGD counterparty accounts and switches on the routed tenor (client enablement)
-#   3. PM intake on CGEG (onboarded institution) → Leg A accept → client-side ROUTED, hub-side order on LODH desk
+#   3. PM order creation on CGEG through the order-creation (completion) API — currency, tenor and the
+#      counterparty with its rate all come live from LODH — then intake → Leg A accept → client-side ROUTED,
+#      hub-side order on LODH desk
 #   4. hub trader assigns + executes the hub-side order
 #   5. Leg B: CGEG client-side order converges to EXECUTED (RoutingOutcomeV1 via Kafka outbox)
 #
@@ -18,20 +20,24 @@
 #   LODH_URL   (default http://localhost:8080)
 #   CGEG_URL   (default http://localhost:8082)
 #   USER_ID    (default demo-trader)
+#   CROSS_ORG_KEY (default local-dev-cgeg-key — CGEG's transport credential, see application-cgeg.yml)
+#   INSTITUTION_CODE (default: an active LODH institution holding a EUR/3M Term rate)
 
 set -euo pipefail
 
 LODH_URL="${LODH_URL:-http://localhost:8080}"
 CGEG_URL="${CGEG_URL:-http://localhost:8082}"
 USER_ID="${USER_ID:-demo-trader}"
+CROSS_ORG_KEY="${CROSS_ORG_KEY:-local-dev-cgeg-key}"
 RUN_ID="$(date +%s)"
 
 CURRENCY="EUR"
-INSTITUTION_CODE="${INSTITUTION_CODE:-}"   # resolved from the hub's active institutions when unset
+INSTITUTION_CODE="${INSTITUTION_CODE:-}"   # resolved from LODH's EUR/3M Term rates when unset
 TENOR="3M"
 CLIENT_PORTFOLIO="CGD-PM-${RUN_ID}"
 EXTERNAL_REF="CGEG-SMOKE-${RUN_ID}"
 EXECUTED_RATE="3.55"
+AMOUNT="$((1000000 + (RUN_ID % 900) * 1000))"   # unique per run: identifies this run's hub-side order
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'
@@ -78,25 +84,29 @@ if [[ " ${CUR_TENORS} " != *" ${TENOR} "* ]]; then
   ok "enabled tenor ${TENOR} on managed currency ${CURRENCY}"
 fi
 
-# Resolve an active hub institution (the flow does not depend on onboarding one).
+# Resolve a hub institution LODH prices for EUR/3M: the client's order-creation options only offer
+# institutions with a hub rate. The cross-org latest-rate read is grant-scoped (empty before the CGD
+# grant exists), so read LODH's own Trader-scoped Term rates (Settings → Term rates), newest day first.
 if [[ -z "${INSTITUTION_CODE}" ]]; then
-  INST_JSON="$(curl -sf -H "X-User-Id: ${USER_ID}" "${LODH_URL}/api/v1/settings/institutions?active=true")"
-  INSTITUTION_CODE="$(python3 -c "
+  DAYS_JSON="$(curl -sf -H "X-User-Id: ${USER_ID}" "${LODH_URL}/api/v1/settings/term-rates/days")" \
+    || fail "could not read LODH's Term rate trading days"
+  for DAY in $(python3 -c "
 import json, sys
-rows = json.loads(sys.argv[1])
-codes = sorted(r['institutionCode'] for r in rows if r.get('active'))
+print(' '.join(d['tradingDate'] for d in json.loads(sys.argv[1])))" "${DAYS_JSON}"); do
+    RATES_JSON="$(curl -sf -H "X-User-Id: ${USER_ID}" "${LODH_URL}/api/v1/settings/term-rates?tradingDate=${DAY}")" \
+      || fail "could not read LODH's Term rates for ${DAY}"
+    INSTITUTION_CODE="$(python3 -c "
+import json, sys
+codes = sorted(r['institutionCode'] for r in json.loads(sys.argv[1])
+               if r['currency'] == sys.argv[2] and r['tenor'] == sys.argv[3])
 print(codes[0] if codes else '')
-" "${INST_JSON}")"
-  if [[ -z "${INSTITUTION_CODE}" ]]; then
-    NEW_INST="$(mktemp)"
-    curl -sf -X POST "${LODH_URL}/api/v1/settings/institutions" \
-      -H "Content-Type: application/json" -H "X-User-Id: ${USER_ID}" \
-      -d '{"displayName":"BNP Paribas"}' > "${NEW_INST}" \
-      || fail "no active institution on LODH and native onboarding failed: $(cat "${NEW_INST}")"
-    INSTITUTION_CODE="$(python3 -c "import json,sys; print(json.load(sys.stdin).get('institutionCode',''))" < "${NEW_INST}")"
-  fi
+" "${RATES_JSON}" "${CURRENCY}" "${TENOR}")"
+    if [[ -n "${INSTITUTION_CODE}" ]]; then break; fi
+  done
+  [[ -n "${INSTITUTION_CODE}" ]] \
+    || fail "LODH holds no ${CURRENCY}/${TENOR} Term rate on an active institution — upload one (Settings → Term rates) or set INSTITUTION_CODE"
 fi
-[[ -n "${INSTITUTION_CODE}" ]] || fail "could not resolve an active institution on LODH"
+[[ -n "${INSTITUTION_CODE}" ]] || fail "could not resolve a hub institution on LODH"
 ok "hub institution for the flow: ${INSTITUTION_CODE}"
 
 # Grant state for (institution, CGD, currency): absent / inactive / active; and whether it grants TENOR.
@@ -188,7 +198,27 @@ curl -sf -X PUT "${CGEG_URL}/api/v1/settings/institutions/${CLIENT_INSTITUTION_C
   || fail "could not enable ${CURRENCY}/${TENOR} on ${CLIENT_INSTITUTION_CODE}: $(cat "${ENABLE_FILE}")"
 ok "client enablement ${CURRENCY}/${TENOR} switched on for ${CLIENT_INSTITUTION_CODE}"
 
-# ── 3. PM intake on CGEG → Leg A ─────────────────────────────────────────────
+# ── 3. PM order creation on CGEG: options come live from LODH ───────────────
+OC="${CGEG_URL}/api/v1/order-creation/term"
+curl -sf -H "X-User-Id: ${USER_ID}" "${OC}/currencies?legalEntityCode=CGD" | python3 -c "
+import json, sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin)['currencies'] else 1)" "${CURRENCY}" \
+  || fail "CGEG order-creation currencies do not offer ${CURRENCY} (hub rates not read from LODH?)"
+curl -sf -H "X-User-Id: ${USER_ID}" "${OC}/tenors?legalEntityCode=CGD&currency=${CURRENCY}" | python3 -c "
+import json, sys; sys.exit(0 if sys.argv[1] in json.load(sys.stdin)['tenors'] else 1)" "${TENOR}" \
+  || fail "CGEG order-creation tenors for ${CURRENCY} do not offer ${TENOR}"
+COUNTERPARTIES="$(curl -sf -H "X-User-Id: ${USER_ID}" \
+  "${OC}/counterparties?legalEntityCode=CGD&currency=${CURRENCY}&tenor=${TENOR}")" \
+  || fail "CGEG order-creation counterparties failed"
+OFFERED_RATE="$(python3 -c "
+import json, sys
+rows = [r for r in json.loads(sys.argv[1])['counterparties'] if r['institutionCode'] == sys.argv[2]]
+print(rows[0]['rate'] if rows else '')
+" "${COUNTERPARTIES}" "${CLIENT_INSTITUTION_CODE}")"
+[[ -n "${OFFERED_RATE}" ]] \
+  || fail "CGEG does not offer ${CLIENT_INSTITUTION_CODE} for ${CURRENCY}/${TENOR}: ${COUNTERPARTIES}"
+ok "CGEG order-creation API offers ${CURRENCY}/${TENOR} on ${CLIENT_INSTITUTION_CODE} at ${OFFERED_RATE}% (rate read live from LODH)"
+
+# ── 4. PM intake on CGEG → Leg A ─────────────────────────────────────────────
 INTAKE_BODY_FILE="$(mktemp)"
 HTTP_CODE="$(curl -sS -o "${INTAKE_BODY_FILE}" -w "%{http_code}" -X POST "${CGEG_URL}/api/v1/orders" \
   -H "Content-Type: application/json" \
@@ -199,7 +229,7 @@ HTTP_CODE="$(curl -sS -o "${INTAKE_BODY_FILE}" -w "%{http_code}" -X POST "${CGEG
         \"orderOperation\":\"SUBSCRIPTION\",
         \"portfolioNumber\":\"${CLIENT_PORTFOLIO}\",
         \"currency\":\"${CURRENCY}\",
-        \"amount\":1000000,
+        \"amount\":${AMOUNT},
         \"valueDate\":\"${value_date}\",
         \"institutionCode\":\"${CLIENT_INSTITUTION_CODE}\",
         \"tenor\":\"${TENOR}\"
@@ -210,15 +240,19 @@ CLIENT_STATUS="$(json "d['status']" < "${INTAKE_BODY_FILE}")"
 [[ "${CLIENT_STATUS}" == "ROUTED" ]] || fail "expected client-side ROUTED after Leg A accept, got ${CLIENT_STATUS}: $(cat "${INTAKE_BODY_FILE}")"
 ok "CGEG intake ${EXTERNAL_REF} → client-side order ${CLIENT_ORDER_ID} is ROUTED (Leg A accepted by LODH)"
 
-# ── 4. Hub-side order on the LODH desk ───────────────────────────────────────
+# ── 5. Hub-side order on the LODH desk ───────────────────────────────────────
 DESK_FILE="$(mktemp)"
-curl -sf -H "X-User-Id: ${USER_ID}" "${LODH_URL}/api/v1/orders/term/received" > "${DESK_FILE}"
-HUB_ORDER_ID="$(python3 - "${DESK_FILE}" "${EXTERNAL_REF}" <<'PY'
+curl -sf -H "X-User-Id: ${USER_ID}" "${LODH_URL}/api/v1/orders/term/received?receivedView=ALL&size=100" > "${DESK_FILE}"
+# Order summaries carry no routing correlation field: this run's hub-side order is the routed CGD order
+# (hub portfolio CGD-LOC-*) with this run's unique amount and value date.
+HUB_ORDER_ID="$(python3 - "${DESK_FILE}" "${AMOUNT}" "${value_date}" <<'PY'
 import json, sys
 rows = json.load(open(sys.argv[1]))
 items = rows.get("items") or rows.get("content") or rows
-match = [r for r in items if r.get("originatingExternalOrderReference") == sys.argv[2]]
-match = match or [r for r in items if r.get("portfolioNumber", "").startswith("CGD-LOC")]
+match = [r for r in items
+         if r.get("portfolioNumber", "").startswith("CGD-LOC")
+         and float(r.get("amount", 0)) == float(sys.argv[2])
+         and r.get("valueDate") == sys.argv[3]]
 print(match[0]["orderId"] if match else "")
 PY
 )"
@@ -234,7 +268,7 @@ HTTP_CODE="$(curl -sS -o "${EXEC_FILE}" -w "%{http_code}" -X POST "${LODH_URL}/a
 [[ "${HTTP_CODE}" == "200" ]] || fail "execute failed on LODH (HTTP ${HTTP_CODE}): $(cat "${EXEC_FILE}")"
 ok "LODH trader assigned + executed hub-side order ${HUB_ORDER_ID} (rate ${EXECUTED_RATE}%)"
 
-# ── 5. Leg B: CGEG client-side converges to EXECUTED ─────────────────────────
+# ── 6. Leg B: CGEG client-side converges to EXECUTED ─────────────────────────
 echo -n "[smoke] polling CGEG for Leg-B EXECUTED outcome"
 for _ in $(seq 1 20); do
   DETAIL_FILE="$(mktemp)"

@@ -5,6 +5,7 @@
 A standalone Angular wizard, embeddable in a PM application, for creating Term and On-Call money-market orders: typed configuration inputs, guided step-wise capture (order type, currency, operation, tenor or notice period, counterparty with rates, order details), review and confirm, structured `orderReady` payload emission to the mmx backend, inline error UI, and a playground for development and demo.
 
 ## Requirements
+
 ### Requirement: Widget exposes typed Angular inputs for configuration
 
 The `OrderCreationWizardComponent` SHALL accept the following Angular inputs:
@@ -174,7 +175,7 @@ For OnCall orders (full flow and contract-number shortcut), the wizard SHALL inc
 
 The counterparty step SHALL call the appropriate counterparties endpoint and display institutions sorted by best rate. Each call SHALL include the host's `legalEntityCode`. Each entry SHALL show institution display name, rate, rate date, and an indicative warning when the rate is stale. For OnCall, the endpoint SHALL be called with the `valueDate` already collected on the preceding value date step. The counterparty step SHALL NOT prompt for or collect value date.
 
-For a **TradingClient** `legalEntityCode`, the API returns only thin-proxy institutions with an active delegated grant (see `pm-order-creation-options`). The widget SHALL display exactly what the API returns (no additional hub-native institutions).
+For a **TradingClient** `legalEntityCode`, the API returns only the client's onboarded institutions that are open to new business, hold the counterparty account for the OrderType, and have an active delegated grant (see `pm-order-creation-options`). The widget SHALL display exactly what the API returns (no additional hub-native institutions).
 
 When the wizard is in **contract-number shortcut mode**, the step SHALL display **only** the institution resolved from contract-info (`institutionCode` / `counterparty` from `GET .../oncall/contract-info`). The widget SHALL filter the counterparties API response to that `institutionCode`. Other institutions with rates for the same currency, notice period, and value date SHALL NOT be offered.
 
@@ -224,8 +225,8 @@ For **DECREASE** and **REDEMPTION** in shortcut mode, the user SHALL always be a
 
 #### Scenario: TradingClient counterparty list is grant-scoped
 
-- **WHEN** the host provides `legalEntityCode` PAR (a TradingClient), only BNP has an active delegated grant and onboarded thin-proxy for EUR/3M, and hub institutions BNKCO and SGFR also have EUR/3M rates
-- **THEN** the counterparty step displays only the BNP thin-proxy (e.g. institutionCode `BNPLOC`, displayName `BNP Paribas via LOC`) and does not offer BNKCO or SGFR
+- **WHEN** the host provides `legalEntityCode` PAR (a TradingClient), only BNP has an active delegated grant for EUR/3M and is onboarded by PAR, and hub institutions BNKCO and SGFR also have EUR/3M rates
+- **THEN** the counterparty step displays only PAR's onboarded BNP (e.g. institutionCode `BNPLOC`, displayName `BNP Paribas via LOC`) and does not offer BNKCO or SGFR
 
 ---
 
@@ -450,4 +451,3 @@ The wizard SHALL display a progress indicator showing the current step and total
 
 - **WHEN** the user is on step 3 and has not made a selection
 - **THEN** clicking step 4 or the "Next" button is disabled
-
