@@ -27,7 +27,9 @@ Agent tool's `model` parameter for that role (per-invocation beats the agent fil
    After backend changes, plan a stack restart (approval, rule 3) before any proof run.
 3. **Restarting the running dev stack always needs explicit user approval.** While proof is capturing,
    no agent may compile or edit frontend sources.
-4. **Full reactor `mvn test` runs only in P5** (and once more only if P7 fixes touch backend code).
+4. **No full reactor `mvn test` locally by default**: GitHub Actions CI runs fast+architecture, integration
+   and e2e on every PR (in parallel, ~2 min). Run the full reactor locally only if the change will not go
+   through a PR, or the user asks.
 5. **No worktree isolation** for implementers: they must see the committed branch state.
 6. **Commits**: you may commit at gates after the user's one-word "yes". Before asking, show the files
    and the full message, including TDD waivers. Never push, merge or open PRs unless asked.
@@ -87,11 +89,13 @@ Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migratio
 Spawn `docs-keeper` with the list of changed files (`git diff --stat BASE`) and the decisions log.
 
 ## P5 Final verification (you run it, sequentially)
-    cd backend && mvn test
+    cd backend && mvn test -Dgroups='fast|architecture'
+    cd backend && mvn test -pl mmx-bootstrap -am -Dtest='<each integration/e2e class the change added or touched>' -Dsurefire.failIfNoSpecifiedTests=false
     cd frontend && npm test
     openspec validate <change>
     cd frontend && npm run verify:contracts
-Failures → route to the owning implementer via SendMessage with the failing output; re-run only the
+The full backend suite (integration + e2e) runs in CI on the PR; frontend tests are not in CI, so `npm test`
+stays here. Failures → route to the owning implementer via SendMessage with the failing output; re-run only the
 failing loop narrowly, then the full command once at the end. Tick the Final verification tasks.
 **Gate: propose a commit** (Conventional Commit; body lists every "Tests NOT seen red" entry as a
 TDD waiver) and ask.
