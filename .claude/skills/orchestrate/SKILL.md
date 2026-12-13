@@ -29,8 +29,8 @@ Agent tool's `model` parameter for that role (per-invocation beats the agent fil
    After backend changes, plan a stack restart (approval, rule 3) before any proof run.
 3. **Restarting the running dev stack always needs explicit user approval.** While proof is capturing,
    no agent may compile or edit frontend sources.
-4. **No full reactor `mvn test` locally by default**: GitHub Actions CI runs fast+architecture, integration
-   and e2e on every PR (in parallel, ~2 min). That only holds if a PR is opened: P8 offers it. If the user
+4. **No full reactor `mvn test` locally by default**: GitHub Actions CI (`.github/workflows/ci.yml`) runs
+   fast+architecture, integration, e2e and frontend on every PR (in parallel, ~3 min). That only holds if a PR is opened: P8 offers it. If the user
    declines the PR, run the full reactor locally in P8 instead. Either way, the "full `mvn test`" Final
    verification task is ticked only on a green full run (CI or local), never on the P5 subset.
 5. **Subagent guard**: `.claude/hooks/guard-subagent.sh <role>` enforces the Maven, stack, test-suite and
@@ -130,8 +130,8 @@ Wait for its report before the P5 commit gate. If it changed any file, re-run
     cd frontend && npm test
     openspec validate --all --strict          # same as CI
     cd frontend && npm run verify:contracts
-The full backend suite (integration + e2e) runs in CI on the PR; frontend tests are not in CI, so `npm test`
-stays here. Failures → route to the owning implementer via SendMessage with the failing output; re-run only the
+The full backend suite (integration + e2e) runs in CI on the PR. CI also runs the frontend job, but `npm test`
+stays here so the P5 commit gate sees frontend failures before any PR exists. Failures → route to the owning implementer via SendMessage with the failing output; re-run only the
 failing loop narrowly, then the full command once at the end. Tick the Final verification tasks that
 these commands cover (frontend suite, contract/SDD alignment). Leave the "full `cd backend && mvn test`"
 task unticked until P8 (rule 4).
@@ -172,8 +172,8 @@ or seen by you, is not fixed here: log it in `log.md` as "Architecture candidate
 Ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
 - (a) After "yes": push, open the PR (Conventional title; body: summary, spec link, TDD waivers, proof
   index path if any). Record the URL in the log header. Tell the user they can type `/ship` or
-  `/steward` to watch CI. When CI reports, tick the full `mvn test` task only if all three CI jobs
-  (fast, integration, e2e) are green; route failures to the owning implementer (fresh spawn, rule 10).
+  `/steward` to watch CI. When CI reports, tick the full `mvn test` task only if the three backend CI jobs
+  (fast, integration, e2e) are green (the frontend job confirms the P5 frontend run); route failures to the owning implementer (fresh spawn, rule 10).
 - (b) Run `cd backend && mvn test` (full reactor) yourself once; tick the task on green.
 Never merge. Suggest `/opsx:archive <change>` as the next step; do not run it unasked. If the log has
 Architecture candidates, list them and suggest `/improve-codebase-architecture <area>` (only the user can
