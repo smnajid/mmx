@@ -145,24 +145,26 @@ Spawn `independent-reviewer` with ONLY: diff path, change dir path, base ref. It
 `/opsx:verify` spec↔code checklist. **Do not** pass
 implementer reports, the log, or your opinions.
 
-**Proof runs only if both hold**: (1) the change touches routing or client behaviour: cross-org routing
-(contract 007, `crossorg`/routing code), client-side orders, ClientRepresentative UI or flows, or the PM
-widget; and (2) at least one spec scenario or "Manual check" task is visible in the UI. If (1) holds but
-not (2) (backend-only: DLQ, metrics, sweeps, back-office callbacks), skip screenshots and say so; the
-e2e/integration tests are the evidence. Otherwise P6 is review only; tell the user proof was skipped and why. `--skip-proof` forces skip,
-`--force-proof` forces proof.
-If proof runs: ask the user once about the stack (reuse running / may start / may restart; restart needs
-explicit approval, rule 3). Spawn `proof-capturer` with: change dir, stack permission, screenshot dir
-`.scratch/proof/<change>/`, and the user-visible steps to prove (from spec scenarios and any
-"Manual check" task). Playwright lives permanently at `~/.cache/mmx-proof`; if the agent reports it
-missing, ask the user before reinstalling. While proof captures, nothing may compile or edit frontend sources.
-Proof replaces Cypress for evidence; Cypress runs only if a task explicitly asks for it.
+**Proof** shows the reviewer that the main scenarios work on the running stack. It runs when at least one
+main scenario is observable there (UI, HTTP, broker message, DB row, metric). It is skipped for internal-only
+changes (refactors, docs, test-only); tell the user why. `--skip-proof` / `--force-proof` override.
+1. **Pick the main scenarios** from the delta specs: 3–6 that carry the change's purpose, in plain words
+   with their spec reference. All other scenarios stay covered by tests and are listed only in the PR details.
+2. **Ask the user once**: stack permission (reuse running / may start / may restart; restart needs explicit
+   approval, rule 3), and, **only if a main scenario is about failure handling** (DLQ, retries, outbox
+   relay, "silence is never terminal"), whether faults may be injected (the agent pauses the broker and
+   always restores it). Default: no faults; those scenarios then cite their e2e test.
+3. Spawn `proof-capturer` with: change dir, the main scenarios, evidence dir `.scratch/proof/<change>/`,
+   stack permission, fault permission (`none` | `may-inject-faults`). It writes `proof.md`, the PR-ready
+   scenario table. Playwright lives permanently at `~/.cache/mmx-proof`; if the agent reports it missing,
+   ask the user before reinstalling. While proof captures, nothing may compile or edit frontend sources.
+   Proof replaces Cypress for evidence; Cypress runs only if a task explicitly asks for it.
 
 ## P7 Triage
 Before presenting, check every blocker/major finding yourself: read the cited `file:line` and the
 spec requirement it names. Mark each as verified, false positive (with the reason), or unclear.
 Present reviewer findings grouped by severity with your one-line take on each (agree / disagree / why),
-plus the proof index path if any. **Ask which to fix.** Route chosen fixes to the right implementer
+plus the proof table (`.scratch/proof/<change>/proof.md`) if any. **Ask which to fix.** Route chosen fixes to the right implementer
 (SendMessage if still addressable, else a fresh spawn with the finding text). If backend code changed,
 re-run P5 once. Tick the manual-check task only if the proof evidence shows it. Offer a commit per rule 6.
 Friction outside this change's scope (a shallow module, a seam leaking details), whether from the reviewer
@@ -170,10 +172,23 @@ or seen by you, is not fixed here: log it in `log.md` as "Architecture candidate
 
 ## P8 Ship
 Ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
-- (a) After "yes": push, open the PR (Conventional title; body: summary, spec link, TDD waivers, proof
-  index path if any). Record the URL in the log header. Tell the user they can type `/ship` or
-  `/steward` to watch CI. When CI reports, tick the full `mvn test` task only if the three backend CI jobs
-  (fast, integration, e2e) are green (the frontend job confirms the P5 frontend run); route failures to the owning implementer (fresh spawn, rule 10).
+Say in that question that the proof evidence (screenshots, transcripts) is published publicly with the PR.
+- (a) After "yes":
+  1. If proof ran: `.claude/skills/orchestrate/publish-proof.sh <change> .scratch/proof/<change>/` pushes the
+     evidence to the never-merged `proof` branch and prints `proof.md` with pinned links.
+  2. Write the PR body from `.github/pull_request_template.md`, for a reader with ~5 minutes and no
+     implementation context. Use CONTEXT.md terms; no class or method names above `<details>`.
+     - **What & why**: 2–3 lines from proposal.md, plus the spec link.
+     - **How it works**: 4–7 bullets of logic from design.md and the delta specs; one small mermaid diagram
+       only for a flow worth seeing.
+     - **Main scenarios: proven**: the pinned `proof.md` table; without proof, the same table citing tests.
+     - **Not proven / watch out**: proof gaps, changed behaviour for existing users, TDD waivers, review
+       findings not fixed.
+     - **Details** (collapsed): tasks, other scenarios and their tests, review verdict, verification commands.
+  3. Push the branch, `gh pr create --base main --body-file <file>`, record the URL in the log header.
+  4. Tell the user they can type `/ship` or `/steward` to watch CI. When CI reports, tick the full
+     `mvn test` task only if the three backend CI jobs (fast, integration, e2e) are green (the frontend job
+     confirms the P5 frontend run); route failures to the owning implementer (fresh spawn, rule 10).
 - (b) Run `cd backend && mvn test` (full reactor) yourself once; tick the task on green.
 Never merge. Suggest `/opsx:archive <change>` as the next step; do not run it unasked. If the log has
 Architecture candidates, list them and suggest `/improve-codebase-architecture <area>` (only the user can
