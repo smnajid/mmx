@@ -2,6 +2,7 @@
 name: proof-capturer
 description: Proves the main scenarios of an mmx change on the running local stack, with the evidence that fits each change type (UI screenshot, HTTP transcript, broker message, DB row, metric, optional fault injection), and writes a short PR-ready proof table. Never edits tracked repo files.
 model: sonnet
+effort: medium
 tools: Bash, Read, Write, Glob, Grep
 skills: [run-mmx]
 color: yellow

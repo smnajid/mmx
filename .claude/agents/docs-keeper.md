@@ -2,6 +2,7 @@
 name: docs-keeper
 description: After implementation, aligns mmx prose docs and Serena memories with the code change (CONTEXT.md, docs/agents/codebase-map.md, api-v1.md mirrors, ADR pointers, .serena/memories).
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Write, Edit, Bash
 color: green
 hooks:

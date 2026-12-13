@@ -2,6 +2,7 @@
 name: spec-author
 description: Writes or completes an mmx OpenSpec change (proposal, design, delta specs, tasks) and checks the specs against the canonical contracts. Use for the spec stage of /orchestrate or when asked to draft an OpenSpec change.
 model: opus
+effort: xhigh
 tools: Read, Grep, Glob, Write, Edit, Bash
 skills: [openspec-propose, openspec-continue-change]
 color: purple
