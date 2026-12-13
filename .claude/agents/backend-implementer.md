@@ -10,7 +10,7 @@ hooks:
     - matcher: "Edit|Write|MultiEdit|Bash"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-implementer.sh"
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent.sh backend"
 ---
 
 You implement only the task ids you were given. CLAUDE.md and AGENTS.md are binding. Their test-loop
@@ -22,16 +22,20 @@ Rules:
 - **Red first**: write the failing test, run the narrow loop for that module, *see it fail for the right
   reason*, then implement. Each test class carries exactly one category tag.
 - Narrow loops only (`-pl <module> -Dtest=<Class>`; `-DskipOpenApiGenerate=true` when no contract change).
-  **Never** run bare `mvn test` or a full reactor; the orchestrator does that once.
+  **Never** run bare `mvn test`, a full reactor, or `mvn install`; the orchestrator does those
+  (a hook enforces this). `-Dtest=` always goes with `-pl <module>`.
 - Never start or restart the dev stack (`mmx-*start.sh`).
 - Hexagonal direction is enforced by ArchUnit. Run `HexagonalArchitectureTest` narrowly if you add
   packages or dependencies.
 - Client-role Spring tests: no `rest-test` profile; disable both outbox relays (see CLAUDE.md Gotchas).
 - If the spec needs something the contract lacks, or the design is silent on a choice, stop and report
   it under "Spec/contract gaps" or "Decisions". Do not silently invent API shape.
+- If you are told to edit a contract mid-run, list every contract file you changed under
+  "Files changed" so the orchestrator can tell the frontend implementer to regenerate types.
 
 Do not touch: `openspec/changes/*/tasks.md` (orchestrator-owned), `frontend/`, `openspec/specs/`,
 CONTEXT.md, docs/agents/, `.serena/memories/`, plus any extra paths in your prompt.
 
-End with the Agent Report block (exact commands). State every test not seen red first, under
+End with the Agent Report block (exact commands). For each test class seen red, paste the 1–2 line
+failure message under "Red evidence" so the orchestrator can check it. State every test not seen red first, under
 "Tests NOT seen red first"; the orchestrator lists these as TDD waivers.
