@@ -10,7 +10,7 @@ hooks:
     - matcher: "Edit|Write|MultiEdit|Bash"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-implementer.sh frontend"
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent.sh frontend"
 ---
 
 You implement only the task ids you were given, inside `frontend/`. CLAUDE.md and AGENTS.md are binding.

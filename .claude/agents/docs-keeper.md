@@ -9,7 +9,7 @@ hooks:
     - matcher: "Edit|Write|MultiEdit|Bash"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-implementer.sh docs"
+          command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent.sh docs"
 ---
 
 Input: the change dir, the changed-file list, and a decisions log. CLAUDE.md and AGENTS.md (SDD

@@ -14,7 +14,7 @@ You must be the main session: only it can talk to the user at gates and keep the
 `$ARGUMENTS`. First token: an existing `openspec/changes/<name>` → resume from the first incomplete phase;
 otherwise a quoted description → new change (derive a kebab-case name, confirm it with the user).
 `--from=Pn` jumps to a phase (check its preconditions first). `--plan` is a dry run: do P0 checks
-read-only, then print the phase plan, the task split by owner (and batches), the proof decision and
+read-only (skip `git fetch`; compare against the last fetched `origin/main` and say so), then print the phase plan, the task split by owner (and batches), the proof decision and
 the models, and stop without spawning or branching. `--*-model=` values are passed as the
 Agent tool's `model` parameter for that role (per-invocation beats the agent file).
 
@@ -33,7 +33,10 @@ Agent tool's `model` parameter for that role (per-invocation beats the agent fil
    and e2e on every PR (in parallel, ~2 min). That only holds if a PR is opened: P8 offers it. If the user
    declines the PR, run the full reactor locally in P8 instead. Either way, the "full `mvn test`" Final
    verification task is ticked only on a green full run (CI or local), never on the P5 subset.
-5. **No worktree isolation** for implementers: they must see the committed branch state.
+5. **Subagent guard**: `.claude/hooks/guard-subagent.sh <role>` enforces the Maven, stack, test-suite and
+   write-path limits for implementers and docs-keeper (it is the single source for those limits). After editing
+   it, run `.claude/hooks/test-guard-subagent.sh`. **No worktree isolation** for implementers: they must see
+   the committed branch state.
 6. **Commits**: you may commit at gates after the user's one-word "yes". Before asking, show the files
    and the full message, including TDD waivers. Never push, merge or open PRs unless asked.
 7. **Ask the user only for real decisions**: dirty tree handling, spec approval, commits, stack restart /
@@ -65,7 +68,7 @@ generated sources) · constraints already decided · "End with the Agent Report 
     - Tasks done: <ids>            - Tasks not done / blocked: <ids + why>
     - Files changed: <paths>
     - Tests: <exact command> → red seen? (y/n) → green? (y/n)   (one line per test class)
-- Red evidence: <class>: <1–2 line failure message from the red run>
+    - Red evidence: <class>: <1–2 line failure message from the red run>
     - Tests NOT seen red first: <class + reason>   (→ TDD waiver in commit message)
     - Decisions made (not in design.md): <...>
     - Deviations from tasks/spec: <...>
@@ -111,8 +114,10 @@ Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migratio
 
 ## P4 Docs & memories (background, alongside P5)
 Spawn `docs-keeper` with `run_in_background: true`, the list of changed files (`git diff --stat BASE`)
-and the decisions log, then start P5 immediately: docs-keeper never touches code or runs Maven (hook).
-Wait for its report before the P5 commit gate.
+and the decisions log, then start P5 immediately: the guard hook keeps docs-keeper off Maven and lets it
+write only CONTEXT.md, docs/, `contracts/*/api-v1.md` and `.serena/memories/`.
+Wait for its report before the P5 commit gate. If it changed any file, re-run
+`openspec validate --all --strict` and `npm run verify:contracts` once (it may have edited files P5 was checking).
 
 ## P5 Final verification (you run it, sequentially)
     cd backend && mvn test -Dgroups='fast|architecture'
