@@ -8,7 +8,7 @@
     "prebuild:widget": "npm run generate:api:widget",
     "build:widget": "ng build order-creation-widget",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "verify:contracts": "npm run generate:api && npm run typecheck",
+    "verify:contracts": "npm run generate:api && npm run generate:api:widget && npm run typecheck",
     "prebuild": "npm run generate:api",
     "pretest": "npm run generate:api && npm run generate:api:widget",
     "prestart": "npm run generate:api",
