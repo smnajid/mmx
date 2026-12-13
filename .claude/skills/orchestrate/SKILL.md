@@ -87,7 +87,7 @@ generated sources) · constraints already decided · "End with the Agent Report 
 3. `openspec status --json` to see which artifacts exist → choose the start phase.
 
 ## P1 Spec (skip if artifacts are complete and the user says they are approved)
-Spawn `spec-author` (foreground). It must return the artifacts plus the **spec↔contract matrix**.
+Spawn `spec-author` (foreground); it also reads `.scratch/architecture-deepening/` notes for the modules it touches. It must return the artifacts plus the **spec↔contract matrix**.
 Then run `openspec validate <change> --strict` yourself (CI uses `--strict`). Present: summary, open questions, matrix rows marked GAP.
 **Gate: user approves** (or requests edits → SendMessage to the same agent).
 
@@ -158,6 +158,8 @@ Present reviewer findings grouped by severity with your one-line take on each (a
 plus the proof index path if any. **Ask which to fix.** Route chosen fixes to the right implementer
 (SendMessage if still addressable, else a fresh spawn with the finding text). If backend code changed,
 re-run P5 once. Tick the manual-check task only if the proof evidence shows it. Offer a commit per rule 6.
+Friction outside this change's scope (a shallow module, a seam leaking details), whether from the reviewer
+or seen by you, is not fixed here: log it in `log.md` as "Architecture candidate: <area> — <one line>".
 
 ## P8 Ship
 Ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
@@ -166,4 +168,6 @@ Ask the user one question: (a) push `feat/<change>` and open a PR against `main`
   `/steward` to watch CI. When CI reports, tick the full `mvn test` task only if all three CI jobs
   (fast, integration, e2e) are green; route failures to the owning implementer (fresh spawn, rule 10).
 - (b) Run `cd backend && mvn test` (full reactor) yourself once; tick the task on green.
-Never merge. Suggest `/opsx:archive <change>` as the next step; do not run it unasked.
+Never merge. Suggest `/opsx:archive <change>` as the next step; do not run it unasked. If the log has
+Architecture candidates, list them and suggest `/improve-codebase-architecture <area>` (only the user can
+start it).
