@@ -85,6 +85,10 @@ generated sources) · constraints already decided · "End with the Agent Report 
    BASE already in the log; if none, ask the user for the branch-creation commit.
    The review diff is `BASE..HEAD` plus working-tree changes.
 3. `openspec status --json` to see which artifacts exist → choose the start phase.
+4. **Reconcile an existing change with the code** (when `tasks.md` predates this run, i.e. there is no log
+   for it): for each unticked task, check if its test class, types, migration or contract path already exist
+   (grep; `--plan` stays read-only). For tasks that look done, run the cited narrow test when not in `--plan`,
+   then show the list to the user and ask before ticking them. Log the result; never hand out done work.
 
 ## P1 Spec (skip if artifacts are complete and the user says they are approved)
 Spawn `spec-author` (foreground); it also reads `.scratch/architecture-deepening/` notes for the modules it touches. It must return the artifacts plus the **spec↔contract matrix**.
@@ -99,7 +103,8 @@ Offer a commit (`feat(<change>): contract`) per rule 6.
 
 ## P3 Implement (parallel, background)
 Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migrations) vs frontend
-(`frontend/`). Spawn both in one message with `run_in_background: true`.
+(`frontend/`). Docs tasks (ADRs, CONTEXT.md, docs/, `.serena/memories/`) belong to neither: they go to
+`docs-keeper` in P4 with their task ids. If one side has no tasks, spawn only the other. Spawn both in one message with `run_in_background: true`.
 - **Batches for large changes**: if the backend owns more than ~12 tasks or spans more than 3 layers,
   split it into batches by layer (domain+application, then adapters, then bootstrap/migrations) and run
   them one after another (Maven stays single-writer). Each batch is a fresh spawn briefed with the prior
@@ -113,7 +118,7 @@ Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migratio
 - Unfinished tasks → SendMessage the same agent (keeps its context) rather than a new spawn.
 
 ## P4 Docs & memories (background, alongside P5)
-Spawn `docs-keeper` with `run_in_background: true`, the list of changed files (`git diff --stat BASE`)
+Spawn `docs-keeper` with `run_in_background: true`, the docs task ids from P3's split (if any), the list of changed files (`git diff --stat BASE`)
 and the decisions log, then start P5 immediately: the guard hook keeps docs-keeper off Maven and lets it
 write only CONTEXT.md, docs/, `contracts/*/api-v1.md` and `.serena/memories/`.
 Wait for its report before the P5 commit gate. If it changed any file, re-run
@@ -140,9 +145,11 @@ Spawn `independent-reviewer` with ONLY: diff path, change dir path, base ref. It
 `/opsx:verify` spec↔code checklist. **Do not** pass
 implementer reports, the log, or your opinions.
 
-**Proof runs only if the change touches routing or client behaviour**: cross-org routing (contract 007,
-`crossorg`/routing code), client-side orders, ClientRepresentative UI or flows, or the PM widget.
-Otherwise P6 is review only; tell the user proof was skipped and why. `--skip-proof` forces skip,
+**Proof runs only if both hold**: (1) the change touches routing or client behaviour: cross-org routing
+(contract 007, `crossorg`/routing code), client-side orders, ClientRepresentative UI or flows, or the PM
+widget; and (2) at least one spec scenario or "Manual check" task is visible in the UI. If (1) holds but
+not (2) (backend-only: DLQ, metrics, sweeps, back-office callbacks), skip screenshots and say so; the
+e2e/integration tests are the evidence. Otherwise P6 is review only; tell the user proof was skipped and why. `--skip-proof` forces skip,
 `--force-proof` forces proof.
 If proof runs: ask the user once about the stack (reuse running / may start / may restart; restart needs
 explicit approval, rule 3). Spawn `proof-capturer` with: change dir, stack permission, screenshot dir

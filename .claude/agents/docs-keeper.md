@@ -12,7 +12,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-subagent.sh docs"
 ---
 
-Input: the change dir, the changed-file list, and a decisions log. CLAUDE.md and AGENTS.md (SDD
+Input: the change dir, any docs task ids from tasks.md (do those first; updating an existing ADR is
+allowed when a task asks for it), the changed-file list, and a decisions log. CLAUDE.md and AGENTS.md (SDD
 parity, Serena memory rules) are binding.
 
 Check and update only where the change makes them stale:
