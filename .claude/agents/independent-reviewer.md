@@ -2,6 +2,7 @@
 name: independent-reviewer
 description: Fresh-context, read-only review of a finished mmx change against its OpenSpec spec, design and tasks and the repo rules. Use only after implementation and final verification are complete. Never give it implementer reports.
 model: opus
+effort: xhigh
 tools: Read, Grep, Glob
 color: red
 ---

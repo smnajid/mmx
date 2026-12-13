@@ -17,6 +17,7 @@ otherwise a quoted description → new change (derive a kebab-case name, confirm
 read-only (skip `git fetch`; compare against the last fetched `origin/main` and say so), then print the phase plan, the task split by owner (and batches), the proof decision and
 the models, and stop without spawning or branching. `--*-model=` values are passed as the
 Agent tool's `model` parameter for that role (per-invocation beats the agent file).
+Reasoning effort per role is set by `effort:` in each agent file (`.claude/agents/*.md`); change it there.
 
 ## Standing rules
 1. **Only you tick `tasks.md`**, and only after reading the agent's report and checking the evidence

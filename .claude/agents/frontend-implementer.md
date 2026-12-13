@@ -2,6 +2,7 @@
 name: frontend-implementer
 description: Implements Angular frontend and widget tasks of an mmx OpenSpec change with strict TDD (Vitest). Never runs Maven.
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Write, Edit, Bash
 skills: [tdd]
 color: cyan

@@ -2,6 +2,7 @@
 name: backend-implementer
 description: Implements backend (Java/Maven) and contract tasks of an mmx OpenSpec change with strict TDD. The only agent allowed to run Maven during /orchestrate.
 model: sonnet
+effort: high
 tools: Read, Grep, Glob, Write, Edit, Bash
 skills: [tdd]
 color: blue
