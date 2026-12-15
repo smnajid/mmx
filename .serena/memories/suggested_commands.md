@@ -29,4 +29,5 @@ cd frontend && npm run e2e         # Cypress — app must be running (`npm start
 ## Specs
 ```bash
 openspec validate && openspec status --json
+scripts/check-doc-refs.sh   # CI gate: agent docs must name only existing repo paths (opt out: <!-- refcheck:ignore -->)
 ```

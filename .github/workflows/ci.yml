@@ -21,6 +21,8 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: maven
+      - name: Doc path references (agent-instruction files name only paths that exist)
+        run: scripts/test-check-doc-refs.sh && scripts/check-doc-refs.sh
       - name: OpenSpec validate (spec-code parity gate)
         run: npx -y @fission-ai/openspec@1.13.0 validate --all --strict
       - name: Fast + architecture tests (no containers)

@@ -20,7 +20,9 @@ mmx/
 ├── CONTEXT.md                 ← glossary (agents)
 ├── docs/
 │   ├── agents/                ← agent docs (this file, domain.md, triage-labels.md, …)
-│   └── adr/                   ← architecture decision records
+│   ├── adr/                   ← architecture decision records
+│   ├── archive/               ← dated snapshots, not maintained (history only)
+│   └── playbook/              ← portable practices (engineering + AI workflow), meant to outlive MMX
 ├── contracts/00N-<feature>/   ← canonical OpenAPI, AsyncAPI, JSON schemas
 ├── openspec/
 │   ├── specs/                 ← capability specs (SDD, canonical behaviour)
@@ -32,6 +34,12 @@ mmx/
 ├── AGENTS.md                  ← agent entry points
 └── scripts/                   ← ad-hoc ops scripts (schema registry, demo seed, BO callbacks)
 ```
+
+**Docs lifecycle.** Every doc under `docs/` is either **living** or a **snapshot**.
+
+- **Living** docs are kept current in the same change that makes them wrong: `governance.md`, `adr/`, `agents/`, `playbook/`, plus `CONTEXT.md` at the root.
+- **Snapshots** are dated and not maintained. They live in `docs/archive/` and start with one line giving the snapshot date and where the current truth lives. Never cite them as current.
+- When a living doc stops being maintained, move it to `docs/archive/` with `git mv`, add that line, and repoint live references.
 
 ---
 

@@ -21,6 +21,9 @@ Use CONTEXT.md terms (respect its _Avoid_ list). No class or method names above 
 ## Not proven / watch out
 <!-- What the proof could not show, risky areas, behaviour that changed for existing users,
      TDD waivers. Write "Nothing" if so. -->
+<!-- Escaped-bug fix only (bug found after merge): add one line
+     "Escape class: <class> → remedy: <what now prevents the whole class>" (see AGENTS.md "Escaped defects").
+     Any other PR: ignore this comment. -->
 
 <details>
 <summary>Details: tasks, all scenarios, review, verification</summary>

@@ -10,3 +10,4 @@
 4. **SDD parity**: update matching `openspec/specs/*/spec.md` + `contracts/<feature>/openapi.yaml` + `api-v1.md` for material changes; run `openspec validate`.
 5. **Frontend contract changes**: `npm run verify:contracts` (regenerates types + typecheck) — committed code must compile against regenerated types.
 6. If ArchUnit-relevant (new dependency direction, new adapter) → run `DomainArchitectureTest` + `HexagonalArchitectureTest`.
+7. **Escaped-bug fix only** (bug found after merge): red test at the narrowest layer, escape class named and its cheapest class-wide remedy applied, `Escape class: … → remedy: …` line in the PR (AGENTS.md "Escaped defects").

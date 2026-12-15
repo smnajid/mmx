@@ -35,7 +35,7 @@ Package root: `com.mmx.order` in ALL modules.
 - Adapters: `Jpa*Repository` implementing `port/out`.
 
 ## Test placement
-- domain/application unit tests with in-memory fakes (`fast`); REST integration in `mmx-bootstrap/src/test/` (`*RestApiIntegrationTest`, `integration`); Kafka e2e under `mmx-bootstrap/src/test/e2e/`; ArchUnit `architecture`.
+- domain/application unit tests with in-memory fakes (`fast`); REST integration in `mmx-bootstrap/src/test/` (`*RestApiIntegrationTest`, `integration`); Kafka e2e under `mmx-bootstrap/src/test/java/com/mmx/order/e2e/`; ArchUnit `architecture`.
 
 ## Routing touchpoints
 `IntakeService`, `RoutedOrderIntake` (local), `RemoteRoutedOrderIntake` (client side of leg A), `AcceptRoutedHubOrderService` (hub side), `RoutedOrderLink`, `HubLocalityResolver`, `AcceptRoutedHubOrderUseCase`, `ApplyRemoteOrderOutcomeUseCase`, ports `ExternalIdentityGateway`, `RemoteRoutingGateway` (`ResilientRemoteRoutingGateway` retry/CB), `GlobalAccountDirectory`. Invariants: silence is never terminal; routing id deterministic from client-side order id; hub dedupes on `(originatingLegalEntityCode, routingId)`.
