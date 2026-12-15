@@ -1,3 +1,5 @@
+> **Snapshot (2026-06-20), not maintained.** Completed migration plan; many paths below no longer exist. Current truth: [governance](../governance.md), [openspec/specs/](../../openspec/specs), [openspec/config.yaml](../../openspec/config.yaml), [contracts/](../../contracts), [codebase-map](../agents/codebase-map.md).
+
 # Migration plan: consolidate on OpenSpec, retire Spec Kit
 
 Status: complete (uncommitted) — all phases done on branch

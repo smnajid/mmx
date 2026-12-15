@@ -7,7 +7,7 @@ requirements live under [`openspec/specs/`](../openspec/specs); HTTP/event contr
 live under [`contracts/`](../contracts).
 
 > History: these principles were previously maintained as a Spec Kit "constitution"
-> (`.specify/memory/constitution.md`, last v1.6.0). They are preserved here verbatim
+> (`.specify/memory/constitution.md`, last v1.6.0). They are preserved here verbatim <!-- refcheck:ignore -->
 > in intent, with paths repointed to the OpenSpec layout, after consolidating on
 > OpenSpec as the sole SDD framework.
 

@@ -13,7 +13,7 @@ You must be the main session: only it can talk to the user at gates and keep the
 ## Arguments
 `$ARGUMENTS`. First token: an existing `openspec/changes/<name>` → resume from the first incomplete phase;
 otherwise a quoted description → new change (derive a kebab-case name, confirm it with the user).
-`--from=Pn` jumps to a phase (check its preconditions first). `--plan` is a dry run: do P0 checks
+`--from=Pn` jumps to a phase (check its preconditions first; P3b is the deletion pass). `--plan` is a dry run: do P0 checks
 read-only (skip `git fetch`; compare against the last fetched `origin/main` and say so), then print the phase plan, the task split by owner (and batches), the proof decision and
 the models, and stop without spawning or branching. `--*-model=` values are passed as the
 Agent tool's `model` parameter for that role (per-invocation beats the agent file).
@@ -43,7 +43,7 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
 7. **Ask the user only for real decisions**: dirty tree handling, spec approval, commits, stack restart /
    tool installs, which review findings to fix, scope changes. Everything else: decide and log it.
 8. **Progress**: one short line to the user at each phase start/end and each agent completion.
-   Run P3, P4 and P6 agents with `run_in_background: true` and wait for completion notifications; never poll
+   Run P3, P3b, P4 and P6 agents with `run_in_background: true` and wait for completion notifications; never poll
    or predict their results.
 9. Keep `.scratch/orchestrate/<change>/log.md` current. It starts with this fixed header (update in place),
    then free-form entries: agent ids, decisions, deviations, tests-not-seen-red (TDD waivers), open gaps.
@@ -52,12 +52,24 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
        PHASE: P<n> <started|done>      LAST_GATE: <phase + user answer>
        BATCH: <backend batch k/n, or ->      PR: <url or ->
 
+   Cost: one free-form entry per agent run, written when you accept its report (rounds = SendMessage
+   rounds; retries = rejected reports or re-spawns; fixed = review findings fixed; deleted = P3b lines):
+
+       RUN <role> model=<model> tasks=<ids|-> rounds=<n> retries=<n> fixed=<n|-> deleted=<n|->
+
 10. **Resume** (new session, `/clear`, or compaction): agent ids do not survive, so never SendMessage an
     id from the log. Read the log header + `tasks.md`, then spawn fresh agents briefed from the log
     (decisions, deviations, open gaps) for the remaining task ids.
 11. **Contract edits during P3**: any contract file change (gap fix routed to backend) → SendMessage the
     frontend implementer "contract changed: <files>; run `npm run generate:api`", and run
     `npm run verify:contracts` yourself once both agents report.
+12. **Parallel changes**: two independent changes may run at once only in separate git worktrees
+    (`git worktree add ../mmx-<change> -b feat/<change> main`), one change and one orchestrator session per
+    worktree. Inside one change the implementers still share its worktree (rule 5). Worktrees still share,
+    so serialize across them: the local dev stack (fixed container names `mmx-postgres`/`mmx-redpanda`,
+    ports 8080/8081/8082/8090/4200/4201), so only one worktree runs proof or the stack at a time; and
+    `~/.m2`, because both start scripts run `mvn clean install`, which overwrites the same SNAPSHOT jars
+    for every worktree (rule 2 then applies across worktrees).
 
 ## Agent prompt skeleton (every delegation)
 Goal · change name + paths (`openspec/changes/<c>/{proposal,design,tasks}.md`, `specs/`) ·
@@ -118,9 +130,25 @@ Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migratio
   file changes trigger rule 11.
 - Unfinished tasks → SendMessage the same agent (keeps its context) rather than a new spawn.
 
+## P3b Deletion pass (background; skip for small changes)
+Skip when `git diff --shortstat BASE` shows fewer than 200 inserted lines; log "P3b skipped: <n> lines".
+Otherwise, if P3 left uncommitted work, offer its commit first (rule 6) so the deletion diff can be
+reviewed and reverted on its own. Then spawn a **fresh** `backend-implementer` and/or `frontend-implementer`
+(only for a tree the change touched; a fresh context avoids author bias) with `run_in_background: true`.
+Brief: change dir, the files the change touched in its tree (`git diff --name-only BASE`), no implementer
+reports. Its only job is removal within those files:
+- dead code, duplicated helpers (reuse the existing one), comments that restate code, defensive code for
+  cases that cannot happen (cite why; if unsure, keep it and list it);
+- docs or tasks the change made obsolete: report them, do not edit them (docs go to docs-keeper in P4;
+  you strike obsolete tasks in `tasks.md`, a scope change, so ask per rule 7).
+No behaviour change and no new features; tests that lock a spec scenario stay. The narrow loop of every
+touched test class must stay green (it is a refactor step: no red needed, not a TDD waiver). Friction
+outside those files is logged as "Architecture candidate", not fixed. The Agent Report adds
+`- Deleted: <n> lines (<what>)`; check it against `git diff --shortstat`, then log the RUN line.
+
 ## P4 Docs & memories (background, alongside P5)
-Spawn `docs-keeper` with `run_in_background: true`, the docs task ids from P3's split (if any), the list of changed files (`git diff --stat BASE`)
-and the decisions log, then start P5 immediately: the guard hook keeps docs-keeper off Maven and lets it
+Spawn `docs-keeper` with `run_in_background: true`, the docs task ids from P3's split (if any), the list of changed files (`git diff --stat BASE`),
+the obsolete docs P3b reported and the decisions log, then start P5 immediately: the guard hook keeps docs-keeper off Maven and lets it
 write only CONTEXT.md, docs/, `contracts/*/api-v1.md` and `.serena/memories/`.
 Wait for its report before the P5 commit gate. If it changed any file, re-run
 `openspec validate --all --strict` and `npm run verify:contracts` once (it may have edited files P5 was checking).
@@ -172,7 +200,12 @@ Friction outside this change's scope (a shallow module, a seam leaking details),
 or seen by you, is not fixed here: log it in `log.md` as "Architecture candidate: <area> — <one line>".
 
 ## P8 Ship
-Ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
+Append the cost summary to the log:
+`COST runs=<n> rounds=<n> retries=<n> fixed=<n>/<found> deleted=<n> diff=+<a>/-<d>` (diff from `git diff --shortstat BASE`).
+**Read these first**: before the question, list the 2–4 places the user should read themselves before
+approving (`file:line` or design decision, one line each on why), picked from the log's review findings,
+design deviations and TDD waivers, riskiest first. Just the list; it is not a gate.
+Then ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
 Say in that question that the proof evidence (screenshots, transcripts) is published publicly with the PR.
 - (a) After "yes":
   1. If proof ran: `.claude/skills/orchestrate/publish-proof.sh <change> .scratch/proof/<change>/` pushes the

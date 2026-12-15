@@ -1,3 +1,5 @@
+> **Snapshot (2026-08-28), not maintained.** Predates client institution onboarding and client scopes. Current truth: [codebase-map](../agents/codebase-map.md), [CONTEXT.md](../../CONTEXT.md), [openspec/specs/](../../openspec/specs), [docs/adr/](../adr/), [contracts/](../../contracts).
+
 # MMX — Project Architecture Blueprint
 
 > Definitive architectural reference for the **Money Market Exchange (mmx)** system. Maintains architectural consistency for new development. Pair this document with the domain glossary ([`CONTEXT.md`](../CONTEXT.md)) and the code-location index ([`docs/agents/codebase-map.md`](agents/codebase-map.md)).

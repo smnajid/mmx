@@ -13,6 +13,15 @@ For **new behavior** and **bug fixes**, the default workflow is **strict TDD**: 
 
 Agents SHOULD read the `tdd` skill ([`.agents/skills/tdd/SKILL.md`](.agents/skills/tdd/SKILL.md)) when the user asks for TDD, red-green-refactor, or test-first delivery.
 
+## Escaped defects
+
+A bug **escaped** if it was found after merge: on main's CI, on the running stack, by a user, or during a later change. Its fix must also improve the system, not just the code. Other changes skip this section.
+
+1. **Reproduce** with a failing test at the narrowest layer (TDD above), then **fix**.
+2. **Name the escape class**: the line of defence that should have caught it — spec gap (no scenario), test gap (missing case or wrong layer), weak test (passes whatever the code does), review miss, missing gate, environment difference (e.g. stale running stack), or agent-instruction gap (a gotcha nobody wrote down).
+3. **Remedy the class, not the instance**, cheapest first: a gotcha line, a reviewer checklist item, a property-based test. Add a new gate only if the class repeats (`docs/playbook/engineering-practices.md` §6.4).
+4. Write `Escape class: … → remedy: …` in the PR under "Not proven / watch out". If the lesson is general, add a dated entry to `docs/playbook/lessons-learned.md` (What happened / Fix / Rule).
+
 ## Test feedback loop
 
 Every backend test class carries **exactly one** JUnit 5 category tag — `fast`, `integration`, `e2e`, or `architecture` — enforced by the `TestCategoryTaggingTest` meta-test (fails the build on a missing/duplicated category).
@@ -51,6 +60,17 @@ cd backend && mvn test -Dgroups=e2e                       # Kafka / full-workflo
 ## OpenSpec changes
 
 Use OpenSpec for spec-driven work: propose a change (`/opsx:propose` or `/opsx:new`), implement from `tasks.md` (`/opsx:apply`), and merge into `openspec/specs/` (`/opsx:archive`). CLI: `openspec validate`, `openspec status --json`. Project context and task-generation rules live in `openspec/config.yaml`.
+
+## Planning by size
+
+Pick the lightest path that fits. The default is the first row. When a request looks like a heavier row, **suggest** that path to the user and go with their answer; never start a heavier path unasked.
+
+| The change… | Path |
+|-------------|------|
+| is a bug fix, a small behaviour, or not material (refactor, docs, tooling) | TDD directly (`tdd` skill); no spec change |
+| is material (touches a contract, a Flyway migration, domain rules, or Trader-visible UX) and you can describe it | grill it if open questions remain (`grilling` / `grill-with-docs`), then an OpenSpec change (`/opsx:propose`); `/orchestrate` if it spans backend and frontend |
+| is too big or too unclear for one session | suggest a wayfinder map (`/wayfinder`, user-started) |
+| is structural friction, not a feature | log it as an architecture candidate; suggest `/improve-codebase-architecture` (user-started) |
 
 ## Agent skills
 

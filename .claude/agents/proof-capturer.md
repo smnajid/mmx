@@ -63,11 +63,13 @@ the exact commands. Scripts go in the evidence dir (`capture.js`); they are not 
 - **`proof.md`**: the PR section body, nothing else. One row per main scenario, plain words, links
   relative (`01-x.png`); images inline only for UI rows:
 
-      | Scenario | Proof | Result |
-      |---|---|---|
-      | Unknown routing key is refused | [HTTP 404](02-unknown-key.txt) | ✅ |
-      | Trader sees the executed order | ![](03-executed.png) | ✅ |
-      | Broker down: client order stays Routed | [timeline](04-broker-paused.txt) | ✅ |
+  ```markdown
+  | Scenario | Proof | Result |
+  |---|---|---|
+  | Unknown routing key is refused | [HTTP 404](02-unknown-key.txt) | ✅ |
+  | Trader sees the executed order | ![](03-executed.png) | ✅ |
+  | Broker down: client order stays Routed | [timeline](04-broker-paused.txt) | ✅ |
+  ```
 
   Then one line per scenario not proven, prefixed `⚠️ Not proven:` with the reason.
 - Do not publish or push anything; the orchestrator publishes after the user's approval.
