@@ -1,109 +1,149 @@
 ## Context
 
-The `cross-org-routing-transport` change introduces the eventually-consistent remote routing path: leg A (sync REST) gives a bounded-time accept/reject; leg B (async Kafka via the transactional outbox) mirrors hub outcomes back to the client-side order. That change ships with **basic safety** only — it throws `RoutedOrderPairIntegrityException` on a broken remote pair, records no rejection classification, and leaves the client deployment's accounting callback addressable only by `orderId` (which never crosses the organisation boundary).
+See proposal.md (*Why*, *Already in place*, *Non-goals / follow-ups*). This design was re-checked against main 53470e8 on 2026-12-16. Current state that shapes it:
 
-This hardening change closes the four operational gaps the transport change deliberately deferred (its Non-Goals): (1) rejections are unclassified, (2) a broken remote pair is a poison message that stalls the leg-B consumer indefinitely, (3) the client deployment's back office cannot account a remote order by its cross-boundary key, and (4) "silence is never terminal" has no operational signals. The synchronous/atomic local routing path is **untouched** throughout — its in-process throw+rollback on a missing local client is preserved.
+- **Rejection origin.**
+  - The domain is done (`RejectionOrigin`, `MoneyMarketOrder.reject` / `propagateRejectFromHub` / `rejectAsRoutingFailure`, `RejectionOriginTest`).
+  - The routing-failure sites call `reject(new TraderId(IntakeService.AUDIT_ACTOR_SYSTEM), …)` and so record `TRADER`:
+    - `RoutedOrderIntake.rejectAtIntake` (local intake);
+    - `RemoteRoutedOrderIntake.rejectAtIntake` and its leg-A `RemoteRoutingResponse.Reject` branch.
+  - Persistence has no column. `OrderPersistenceMapper` passes `null` to `reconstitute` (7120c12).
+  - `OrderRestMapper` copies `rejectionReason` into `OrderSummaryResponse` and `OrderDetailsResponse` straight from the domain order. It has no origin field.
+- **Leg-B consumer (client).**
+  - `RoutingOutcomeKafkaListener` (`mmx-bootstrap`, `com.mmx.order.messaging`) is a thin shell over `RoutingOutcomeV1Consumer` (`mmx-adapter-out-messaging`), which calls `ApplyRemoteOrderOutcomeService`.
+  - No `CommonErrorHandler` is configured. Spring Kafka 4.0.4's default `DefaultErrorHandler` (`FixedBackOff(0, 9)`) makes 10 attempts with no delay, then logs and **skips**.
+  - A terminal the order cannot take (a terminal different from the one it holds, or `EXECUTED` on a `RECEIVED` order) surfaces as `InvalidStatusTransitionException`; only a missing or foreign client-side order raises `RoutedOrderPairIntegrityException`.
+  - A malformed payload raises `IllegalStateException`.
+- **Leg-B relay (hub).**
+  - `RoutingOutcomeRelayWorker` always takes the oldest `PENDING` row.
+  - On failure it increments `publish_attempts`. Because `drainPendingBatch` loops immediately, it exhausts `mmx.routing-outcome.outbox.max-publish-attempts` (5) within one poll, marks the row `FAILED`, and moves on to later rows. One blip can thus permanently drop an `ACCEPTED` and let a later `EXECUTED` overtake it.
+  - It uses `Instant.now()`, not an injected clock.
+  - It keys records by `originatingLegalEntityCode` only. This drifts from contract 007, which declares a composite `(originatingLegalEntityCode, routingId)` key, and is out of scope here.
+- **Hexagonal constraint.** `ArchitectureRules.applicationFrameworkIsolation` forbids Spring in `mmx-application`.
+- **Observability.**
+  - `spring-boot-starter-actuator` is present (exposure `health,info`). Spring Boot's `KafkaMetricsAutoConfiguration` binds Kafka client metrics (e.g. consumer `records-lag-max`) to Micrometer for the auto-configured consumer and producer factories.
+  - `micrometer-core` is only optional in `spring-kafka`, so `mmx-adapter-out-messaging` and `mmx-adapter-out-persistence` do not have it yet.
+- **Config.** `application-cgeg.yml` has `mmx.cross-org.retry.*`, the **leg-A** gateway retry and circuit-breaker. The leg-B consumer settings must not reuse it.
+- **Migrations.** Flyway lives in `mmx-bootstrap/src/main/resources/db/migration/` (latest V27). Persistence integration tests run H2 + Flyway from a **copy** in `mmx-adapter-out-persistence/src/test/resources/db/migration/`.
+
+Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-propagation-architecture.md` shaped the local propagation this change must not regress. `PRD.md` candidate #8 (`OrderRepository` decomposition) is deferred, so this design adds **no** method to the fat `OrderRepository` port. The client-order gauges query the table from inside the persistence adapter instead of going through an application port.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Persist a `RejectionOrigin` (`TRADER` | `ROUTING_FAILURE`) on every rejected order, for both local and remote rejects, so the two reject classes the transport change established are queryable and reconcilable.
-- Quarantine unrecoverable leg-B messages in a dead-letter topic after bounded retries, so a broken remote pair alerts instead of stalling the consumer.
-- Let the client deployment's back office account a remote client-side order by `(originatingLegalEntityCode, routingId)`, the only key that crosses the boundary.
-- Define the operational SLOs (consumer-lag, outbox-age, broker-health, stale-`Routed`, DLQ depth) that make a silent `Received`/`Routed` visible to operations.
-- Complete ADR-0002's "detect + alert" relaxation across deployments.
+- Every reject records the right `RejectionOrigin`. The origin survives a reload and is readable on order summary and detail.
+- No leg-B outcome is ever silently skipped or abandoned. On the client, deterministic failures are quarantined and transient failures are retried until they succeed. On the hub, the relay retries until it publishes, in creation order.
+- The dead-letter channel and the new response field are declared contract-first.
+- A stuck remote client-side order, an unpublished outcome, and a quarantined outcome are each visible as a metric.
+- Complete ADR-0002's "detect + alert".
 
-**Non-Goals:**
+**Non-Goals:** see proposal.md *Non-goals / follow-ups*: the routing-key accounted callback, re-sending leg A, a UI label, re-queueing legacy `FAILED` rows, the metrics brand, thresholds and alerting, and auto-replay. Also out of scope:
 
-- Generalising beyond the single CGD→LOC case (V2).
-- Auto-recovery / auto-replay of DLQ messages (manual reconciliation runbook — the DLQ is a quarantine, not a self-healing pipeline).
-- Reversal/replace of accounted orders (back-office-internal; `ACCOUNTED` stays terminal).
-- The Deposits back-office cross-org broadcast channel (Deposits programme).
-- Booking-time account-failure runbook (ops fog — a bad CGEG mapping surfaces post-`Executed` at Transactions 2; manual unwind).
-- Specific metrics tooling brand (Prometheus/Grafana/Alertmanager are infra/platform choices; this change fixes *what* must be measured and alerted, not the brand).
+- Generalising beyond CGD→LOC (V2).
+- Fixing the relay's record-key drift from contract 007.
 
 ## Decisions
 
-### D1: Rejection origin — a two-valued classification mirroring the transport boundary
+### D1: Rejection origin: fix the call sites, persist the field, expose it on order reads
 
-A new `RejectionOrigin` value (`TRADER` | `ROUTING_FAILURE`) is recorded on `MoneyMarketOrder` alongside the existing free-text `rejectionReason`. The two values mirror exactly the two reject classes the transport change established:
+`RejectionOrigin` stays two-valued; an unclassified reject is a defect, not a category.
 
-- **`ROUTING_FAILURE`** — the route itself failed; no hub-side order lifecycle exists or the route never completed. Set at: local intake routing failure (unresolved `GlobalAccountDirectory` account, delegated-grant/enabled-set violation); remote client-side routing failure (unresolved `ExternalIdentityGateway` account → CGEG-side reject, no round-trip); remote accept routing failure at LODH (`AcceptRoutedHubOrderUseCase` grant/currency/tenor violation → HTTP reject closes the client-side order).
-- **`TRADER`** — a desk decision rejected an existing order. Set at: trader `reject(...)` on a desk order; `propagateRejectFromHub` (a hub-trader reject propagated to the client-side order, synchronously for local pairs, via leg-B `REJECTED` for remote pairs).
+- **Call sites (`mmx-application`).** Route every routing-failure reject through `MoneyMarketOrder.rejectAsRoutingFailure(reason, now)`:
+  - `RoutedOrderIntake.rejectAtIntake` (local): institution not onboarded, client-side `OrderAgainstInstitutionPolicy` refusal, delegated-grant violation, client enablement, no global account, hub native institution missing or refused;
+  - `RemoteRoutedOrderIntake.rejectAtIntake` (remote): institution not onboarded, client-side refusal, unresolved `ExternalIdentityGateway` account;
+  - the leg-A `RemoteRoutingResponse.Reject` branch.
 
-**Rationale:** exactly two values, no more. `ROUTING_FAILURE` means "no hub-side order to mirror / the route failed"; `TRADER` means "a desk rejected an existing order". This is the precise boundary the transport change drew (routing-failure reject is HTTP-only; trader-reject rides leg-B). A `SYSTEM`/`UNKNOWN` bucket is deliberately omitted — every reject site knows which kind it is; an unclassified reject is a bug, not a category.
+  Trader-reject sites already record `TRADER` and are only locked by characterization assertions.
+- **Persistence.**
+  - Add `V28__order_rejection_origin.sql`: a nullable `rejection_origin VARCHAR(20)` column with `CHECK (rejection_origin IN ('TRADER','ROUTING_FAILURE'))`. It goes in the bootstrap migrations and is copied verbatim to the persistence test migrations.
+  - Add the `rejectionOrigin` field (enum as string) on `OrderEntity`, mapped both ways in `OrderPersistenceMapper`.
+  - No backfill: a `TRADER` default would misclassify every historical routing failure, while `null` honestly reads "pre-origin-tracking".
+- **HTTP (contract-first).**
+  - `contracts/002-trader-orders-views/openapi.yaml` gains a `RejectionOrigin` enum schema (`TRADER`, `ROUTING_FAILURE`) and an optional, nullable `rejectionOrigin` on `OrderSummaryResponse` and `OrderDetailsResponse`. It is serialised omit-null, like `handoffStatus` (`x-field-extra-annotation` `NON_NULL`), and mirrored in `api-v1.md`.
+  - The OpenAPI Generator in `mmx-adapter-in-rest` regenerates `OrderSummaryResponse`, `OrderDetailsResponse` and a `RejectionOrigin` model. `OrderRestMapper` sets the field from `MoneyMarketOrder.getRejectionOrigin()`; no controller changes.
+  - The frontend regenerates types (`npm run verify:contracts`) and shows nothing new (UI label deferred).
+  - Alternative rejected: deriving the origin from the reason text. It is fragile and is exactly the heuristic this change removes.
 
-**Persistence:** a nullable `rejection_origin` column added by Flyway. Existing rejected rows backfill to `null` (they remain queryable by `rejectionReason`); every **new** reject sets the origin. Nullable — not a NOT NULL with a default — because a NOT NULL + `TRADER` default would silently misclassify every historical routing failure as a trader reject on backfill. `null` reads honestly as "pre-origin-tracking".
+### D2: Leg-B consumer failure classification in the messaging adapter
 
-**Adapter placement:** `RejectionOrigin` enum + aggregate mutation in `mmx-domain`; the application records the correct origin at each call site (`mmx-application`); Flyway migration + JPA mapping in `mmx-adapter-out-persistence`. Tests: unit-test each reject site sets the right origin (`mmx-domain` / `mmx-application`).
+| Failure class | Raised by | Handling |
+|---|---|---|
+| `PAIR_INTEGRITY`: missing client-side order, foreign LegalEntity, terminal the order cannot take (a terminal different from the one it holds, or `EXECUTED` while `RECEIVED`; `CANCELLED`/`REJECTED` on `RECEIVED` are legal closers) | `ApplyRemoteOrderOutcomeService` → `RoutedOrderPairIntegrityException` (`mmx-domain`) | Retry up to `mmx.cross-org.consumer-max-attempts` (default 3, fixed 1 s backoff). If it still fails, dead-letter and commit. |
+| `MALFORMED_PAYLOAD`: bad JSON, missing required field, unknown `outcomeType` | `RoutingOutcomeV1Consumer` → `MalformedRoutingOutcomeException` (`mmx-adapter-out-messaging`) | Dead-letter on the first failure (no retry), then commit. |
+| Transient (anything else, e.g. `DataAccessException`) | — | Exponential backoff from 1 s, multiplier 2, capped at 30 s (below `max.poll.interval.ms`), no attempt or elapsed-time limit. The partition waits. Never dead-lettered, never skipped. |
 
-### D2: Broken-pair retry-then-DLQ — deterministic poison quarantine, not transient suppression
+- **Mismatched terminal becomes a pair-integrity violation.** `ApplyRemoteOrderOutcomeService` translates the `InvalidStatusTransitionException` from a terminal apply into `RoutedOrderPairIntegrityException`, keeping the no-save behaviour (wayfinder ticket 05 decision 4). Classifying `InvalidStatusTransitionException` itself was rejected: it is generic and would quarantine unrelated transition bugs.
+- **Placement.**
+  - `mmx-adapter-out-messaging` (has `spring-kafka`):
+    - a pure `RoutingOutcomeFailureClassifier`, which walks the cause chain because of `ListenerExecutionFailedException`;
+    - a `DefaultErrorHandler` factory with one back-off function per class;
+    - the dead-letter recoverer: a `DeadLetterPublishingRecoverer` with a destination resolver and a headers function.
 
-`ApplyRemoteOrderOutcomeUseCase` (leg-B consumer) throws `RoutedOrderPairIntegrityException` on (a) a missing client-side order for `(originatingLegalEntityCode=self, routingId)` or (b) a mismatched terminal (genuine divergence). Under at-le-once Kafka this redelivers forever and stalls the consumer. The hardening:
+    All are `fast` tests with no broker.
+  - `mmx-bootstrap` (client role): a dedicated listener container factory for `RoutingOutcomeKafkaListener`, built on Spring Boot's auto-configured `ConsumerFactory` so the Kafka client metrics binding is kept, and used via the `containerFactory` attribute so the policy does not leak to other listeners.
+  - `mmx-application`: changes only the translation above.
+- **Dead-letter record.**
+  - Topic `mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}`. It is consumer-owned: the producing hub is unaware of it and has no ACL. The suffix is the owner's org code, following the "one owner per topic" rule, so each client Organisation gets its own topic. Configured as `mmx.cross-org.dead-letter-topic`, e.g. `mmx.routed-order-outcome.LODH.dlq.CGEG` in `application-cgeg.yml`.
+  - Key and value are copied **verbatim**. The value is opaque, may be malformed, and is not registry-governed.
+  - Diagnostics travel as UTF-8 string headers, which are the contract: `mmx-dlq-failure-class` (`PAIR_INTEGRITY` | `MALFORMED_PAYLOAD`), `mmx-dlq-failure-reason`, `mmx-dlq-source-topic`, `mmx-dlq-source-partition`, `mmx-dlq-source-offset`, `mmx-dlq-attempts`, and `mmx-dlq-detected-at` (ISO-8601).
+  - Spring Kafka's own `kafka_dlt-*` headers may also be present but are not part of the contract.
+- **Signal.** The recoverer logs at ERROR with the source coordinates, plus `(originatingLegalEntityCode, routingId)` when decodable. It increments `mmx.routing.outcome.dead.lettered{failureClass}`. Both tags are registered at startup, so the counter is listed before the first quarantine. The application `OperationalSignalPort` is not used, because the quarantine decision is taken in the adapter.
+- **Local path unchanged.** The in-process `RoutedOrderOutcomePropagationService` throw inside the hub execute transaction still rolls back the hub terminal.
 
-- **DLQ only for the deterministic integrity violation.** The retry-then-DLQ policy targets `RoutedOrderPairIntegrityException` specifically — a missing client or mismatched terminal is deterministic (retrying will not make a missing order appear; the client-side order lives in the consumer deployment's own DB, written by its own intake). Transient failures (DB down, serialisation glitch) are **not** DLQ-eligible — they retry via the consumer's normal backoff and never reach the DLQ. This separation is critical: DLQ-ing a transient outage would silently drop live traffic.
-- **Bounded retries then DLQ.** After `mmx.cross-org.outcome.max-attempts` (default 3) attempts on the same offset all throw `RoutedOrderPairIntegrityException`, the consumer publishes the original message to `mmx.routed-order-outcome.{orgCode}.dlq`, emits an operational alert, and commits the offset (advances past the poison). A small retry count (not 1) is cheap insurance against subtle in-DB read-visibility edge cases.
-- **DLQ ownership = consumer deployment.** The DLQ is consumer-side (CGEG produces to it; CGEG owns it). Named `mmx.routed-order-outcome.{orgCode}.dlq` — the `.dlq` suffix on the source topic name. LODH is unaware of it. The DLQ carries the original message + a diagnostic envelope (failure reason, failing offset, attempt count, detected-at timestamp) so an operator can reconcile manually.
-- **Local throw+rollback is unchanged.** The local `RoutedOrderOutcomePropagation` throw inside the hub execute transaction still rolls back the hub terminal. There is no Kafka consumer on that path (it is in-process and transactional), so no poison-message concern. This change does not touch the local throw.
+### D3: The routing-outcome relay retries until published, in creation order
 
-**Rationale:** DLQ-on-deterministic-cause is the standard poison-message quarantine pattern; DLQ-on-any-exception is the classic silent-data-loss trap. `RoutedOrderPairIntegrityException` is the one cause that is provably non-transient in this topology.
+- **Behaviour.** `RoutingOutcomeRelayWorker` keeps a failed row `PENDING`. It records `publish_attempts` and `last_attempt_at` (both columns exist since V25, so no migration is needed) from an injected `java.time.Clock`. It never sets `FAILED`.
+- **Backoff.** The oldest `PENDING` row is due when `now ≥ last_attempt_at + min(initial × 2^(attempts−1), max)`. Properties: `mmx.routing-outcome.outbox.initial-backoff-ms` (1000) and `max-backoff-ms` (60000), replacing the routing-outcome `max-publish-attempts`. The back-office and on-call relays keep their own rules.
+- **Ordering.** The relay only ever looks at the oldest `PENDING` row. While that row is not due, the batch ends without publishing anything, so a later outcome (e.g. `EXECUTED`) can never overtake an earlier one (`ACCEPTED`). Publish failures are broker-wide, so this head-of-line wait costs nothing in practice.
+- **Legacy `FAILED` rows** left by the old relay are not re-queued automatically. They count in the outbox-age gauge, and re-queueing them (`status = 'PENDING'`) is a runbook step. An automatic data migration was rejected: it would replay outcomes of unknown age before operations have reviewed them.
 
-**Adapter placement:** the retry/DLQ policy in `mmx-application` (or a thin consumer-side wrapper in `mmx-adapter-out-messaging` calling `ApplyRemoteOrderOutcomeUseCase`); the DLQ Kafka producer in `mmx-adapter-out-messaging`; the alert hook emits a metric/log consumable by ops. Tests: unit-test the policy (N integrity throws → DLQ + alert; transient throw → no DLQ); Testcontainers integration for the end-to-end poison → DLQ path.
+### D4: Operational signals: three meter families, platform alerts
 
-### D3: Accounted-by-routingId — a separate operation, not an overloaded path
+MMX emits exactly these meters (Micrometer, adapter-level, exposed through actuator `metrics`; export registry is a platform choice):
 
-The existing callback `POST /api/v1/back-office/orders/{orderId}/accounted` is addressed by the mmx `orderId` (UUID). For a remote client-side order, no UUID crosses the boundary — the client deployment's back office learns of the execution only via the leg-B outcome keyed by `(originatingLegalEntityCode, routingId)`. So the back office cannot address the callback by `orderId`.
+| Meter | Deployment | Source |
+|---|---|---|
+| `mmx.routing.outcome.outbox.oldest.unpublished.age` (time gauge; 0 when none) | hub | `mmx-adapter-out-messaging`: `now − created_at` of the oldest `routing_outcome_outbox` row in `PENDING` or `FAILED` (`SpringDataRoutingOutcomeOutboxRepository.findFirstByStatusInOrderByCreatedAtAsc`) |
+| `mmx.routing.outcome.dead.lettered{failureClass}` (counter) | client | dead-letter recoverer (D2) |
+| `mmx.routed.client.orders{status}` (gauge) and `mmx.routed.client.orders.oldest.age{status}` (time gauge), `status ∈ {RECEIVED, ROUTED}` | client | `mmx-adapter-out-persistence`: aggregate count and `min(updated_at)` over orders of `mmx.cross-org.own-legal-entity-codes` in that status. On a client deployment every order is a remote client-side order (V1). |
 
-**Decision: a separate, additive operation addressed by the cross-boundary key.** `POST /api/v1/back-office/orders/by-routing-key/{originatingLegalEntityCode}/{routingId}/accounted`, defined contract-first in `contracts/002-trader-orders-views/openapi.yaml` (+ `api-v1.md` mirror), codegen into `mmx-adapter-in-rest`. It resolves the client-side order by `(originatingLegalEntityCode=self, routingId)` — the same lookup `ApplyRemoteOrderOutcomeUseCase` already owns — then delegates to the **same** `EXECUTED → ACCOUNTED` transition and idempotency semantics as the orderId path.
+- Consumer lag and broker health are **not** MMX code. They come from the Kafka client metrics bound by `KafkaMetricsAutoConfiguration` and from the platform's broker monitoring.
+- Thresholds, alert rules, and the "stale" definition belong to the platform.
+- No gauge transitions an order, and there is no application sweep. That honours wayfinder ticket 08 (thread 2: stale-`Routed` is a dashboard signal, not a mechanism) and "silence is never terminal".
+- Including `RECEIVED` makes visible the orders left there by the known leg-A defect (proposal *Non-goals*).
+- `micrometer-core` (Boot-managed version) is added to the two adapter modules.
 
-**Rejected alternatives:**
-- *Overload `{orderId}` to accept a routingId* — ambiguous, breaks the UUID contract, mismatches the generated interface type.
-- *Body field `{routingId}` on the existing path* — the path still mandates `{orderId}`, so the caller must supply a value they do not have; awkward and error-prone.
-- *A query correlator on the existing path* — conflates two correlation dimensions on one operation; harder to govern and test.
+### D5: ADR-0002: add the apply-time half and the signals
 
-**Rationale:** a separate operation keeps each correlation dimension on its own clean, generated, contract-first surface. It is additive (BACKWARD-compatible) and shares the transition/idempotency core, so there is one behaviour with two addresses. The orderId path remains canonical for local orders.
+Extend ADR-0002's existing *Cross-org relaxation* section without rewriting it:
 
-**Adapter placement:** OpenAPI + codegen in `mmx-adapter-in-rest`; the controller resolves by routing key then calls the existing accounted use case in `mmx-application`; the routingId lookup reuses the repository method the transport change introduced (`mmx-adapter-out-persistence`). Tests: unit-test routing-key resolution + transition; integration-test the OpenAPI contract against the running app.
-
-### D4: Operational SLOs — measure the silence, don't tool the brand
-
-"Silence is never terminal" is only operable if a stuck `Received`/`Routed` is visible. This change fixes **what** must be measured and alerted; the metrics backend (Prometheus/Grafana, Alertmanager) is an infra/platform choice.
-
-- **Consumer lag** on `mmx.routed-order-outcome.{orgCode}` (CGEG consumer) — a rising lag means hub outcomes are not being applied; client-side orders are stuck in `Received`/`Routed`.
-- **Outbox age** on the LODH leg-B outbox — a `PENDING` outbox row older than the threshold means a hub terminal has not been published; the client does not yet know.
-- **Broker health** — broker unavailability affects both leg-B publish (outbox relay stalls) and consume (consumer lag rises); a single signal covers both.
-- **Stale-`Routed`** — a remote client-side order parked in `Routed` beyond an SLO (the hub neither executed, cancelled, nor rejected within the window) signals a stuck remote pair awaiting a terminal outcome.
-- **DLQ depth** — a non-empty `mmx.routed-order-outcome.{orgCode}.dlq` requires manual reconciliation; depth > 0 alerts.
-
-**Adapter placement:** metric/counters emitted from `mmx-adapter-out-messaging` (consumer lag, DLQ depth), the outbox relay (outbox age), and a periodic stale-`Routed` sweep in `mmx-application` (a scheduled query over client-side orders). Alert thresholds are configuration. The specs capture the SLO + alert requirement; the brand is infra.
-
-### D5: ADR-0002 completion — detect + alert, fully realised
-
-ADR-0002's consequence ("status must be synchronised ... in the same transaction") is already relaxed for remote pairs by the transport change's basic-safety throw. This change completes the "alert" half and records the realised relaxation:
-
-- **Local pairs:** atomic throw+rollback inside the hub execute transaction — **unchanged**. A missing local client still prevents the hub terminal.
-- **Remote pairs:** detect (the throw in `ApplyRemoteOrderOutcomeUseCase`) + alert (DLQ + operational alert after bounded retries, per D2). The hub is already terminal before the client sees the event, so prevention is impossible; detection + alert is the realised contract.
-
-The ADR update makes the cross-deployment relaxation explicit rather than implicit.
+- `ApplyRemoteOrderOutcomeUseCase` detects a broken pair, then bounded retry, then dead-letter plus counter.
+- Malformed outcomes are dead-lettered at once.
+- Transient failures are retried and never skipped.
+- The hub relay retries until published, in order.
+- "A stuck outbox row triggers an ops alert" becomes: the oldest-unpublished-age gauge is the signal, and alerting is platform-owned.
+- Local pairs keep atomic throw-and-rollback.
 
 ## Risks / Trade-offs
 
-- **[Risk] DLQ drops a message that later becomes recoverable** — e.g., a missing client-side order whose intake commit was merely delayed. Mitigation: a small retry count (3) before DLQ; the DLQ carries the full original message + diagnostics for manual replay; the reconciliation runbook covers re-injection. Accepted: an unbounded stall is worse than a quarantined, alerted message.
-- **[Risk] `ROUTING_FAILURE` vs `TRADER` misclassification at a call site** — a future reject site forgets to set the origin or sets the wrong one. Mitigation: the domain mutation requires the origin (no originless reject on new code); unit tests assert the origin at every site; `null` on historical rows reads as "pre-tracking", not a silent default.
-- **[Risk] Two accounted operations diverge in behaviour** — the routingId path and orderId path could drift. Mitigation: both delegate to one transition + idempotency core; shared tests cover both addresses against the same `EXECUTED → ACCOUNTED` semantics.
-- **[Trade-off] Nullable `rejection_origin` backfill** — historical rejects carry `null`, so origin-filtered queries exclude them. Accepted: a NOT NULL + default would silently misclassify; `null` is honest. Dashboards filter `WHERE rejection_origin IS NOT NULL` for classified data.
-- **[Trade-off] Stale-`Routed` SLO is a polling sweep, not a push** — detecting a stuck `Routed` requires a scheduled query. Accepted: simpler than per-order timers; the sweep cadence bounds detection latency.
+- **[Risk] A dead-lettered record later becomes recoverable** (e.g. a delayed client-side commit). → 3 attempts with a 1 s backoff before dead-lettering. The record is kept verbatim with diagnostics, and the runbook covers re-injection.
+- **[Risk] A transient failure blocks a consumer partition, or a broker outage blocks the hub relay, indefinitely.** → By design: skipping or abandoning is data loss. Consumer lag and the outbox-age gauge surface it. Backoff caps (30 s / 60 s) keep recovery quick, and the consumer cap stays below `max.poll.interval.ms`.
+- **[Risk] A routing-failure site added later forgets the origin.** → `rejectAsRoutingFailure` is the only system-originated reject, tests cover every site, and historical `null` is honest.
+- **[Risk] The persistence test migration copy drifts.** → V28 is added to both locations, and `JpaOrderRepositoryTest` fails without it.
+- **[Risk] The client-order gauges query the order table on every scrape.** → One aggregate query per status over a small client deployment. If it grows, cache it with a short TTL.
+- **[Trade-off]** Nullable `rejection_origin`: origin-filtered queries exclude history, and `rejectionOrigin` is absent on historical rows.
+- **[Trade-off]** Head-of-line relay ordering: one stuck row blocks all later rows, which is acceptable because failures are broker-wide.
 
 ## Migration Plan
 
-1. **Domain (additive):** add `RejectionOrigin` value object; extend `MoneyMarketOrder` reject mutations to record origin. No behaviour change to transitions themselves.
-2. **Persistence (Flyway, additive):** nullable `rejection_origin` column; no data backfill (historical rows stay `null`). No new columns for DLQ (the DLQ is broker infrastructure).
-3. **Application:** record origin at each reject site; add the broken-pair retry-then-DLQ policy; add routingId-addressed accounted resolution; add the stale-`Routed` sweep.
-4. **Contracts (BACKWARD-compatible):** add the routingId-addressed accounted operation to `contracts/002-trader-orders-views/openapi.yaml` (+ `api-v1.md`); provision the DLQ topic + consumer config.
-5. **Adapters:** DLQ producer + consumer policy wiring; metrics/alert hooks; routingId accounted controller via codegen.
-6. **Rollback:** migrations are additive (nullable column only); revert code; the `accounted` orderId path and local routing are untouched. Remote routing keeps working without the hardening (it reverts to the transport change's basic-safety throw); the DLQ simply stops receiving.
-
-## Open Questions
-
-(None — all hardening decisions resolve within the boundary the transport change established. Deferred items are listed in Non-Goals.)
+1. Contracts (additive): the 007 AsyncAPI dead-letter channel, and the 002 `RejectionOrigin` plus `rejectionOrigin` fields.
+2. Flyway V28 (additive, nullable, no backfill) plus the persistence test copy.
+3. Application: origin at every reject site, and the impossible-terminal translation.
+4. Adapters: REST mapping, consumer classification and dead-letter, relay backoff, meters.
+5. Bootstrap wiring per role, actuator `metrics` exposure, and topic provisioning (`scripts/provision-topics.sh`).
+6. Rollback:
+   - the column is nullable and the contract fields are optional, so revert the code;
+   - without the error handler, the listener falls back to Spring Kafka's default (log and skip);
+   - the old relay would again mark `FAILED` after 5 attempts;
+   - the dead-letter topic simply stops receiving.
