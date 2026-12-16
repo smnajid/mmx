@@ -32,6 +32,31 @@ channels:
       routingOutcomeV1:
         $ref: '#/components/messages/RoutingOutcomeV1'
 
+  routedOrderOutcomeDeadLetter:
+    address: mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}
+    description: |
+      Consumer-owned dead-letter topic for leg-B records the consuming deployment cannot apply
+      (e.g. `mmx.routed-order-outcome.LODH.dlq.CGEG`: hub `LODH`, consumer `CGEG`). The consuming
+      client deployment owns and produces to it; the hub is unaware of it and holds no ACL on it.
+      Each client Organisation gets its own topic. The record key and value are the original
+      `routedOrderOutcome` record copied verbatim; the value is opaque and may be malformed, so it
+      is NOT governed by the Schema Registry. Diagnostics travel as UTF-8 string headers. There is
+      no automatic replay: re-injection is an operator runbook step.
+    parameters:
+      hubOrgCode:
+        description: The producing hub deployment's OrganisationCode (e.g. LODH).
+        schema:
+          type: string
+          pattern: "^[A-Z]{3,}$"
+      consumerOrgCode:
+        description: The consuming (dead-lettering) client deployment's OrganisationCode (e.g. CGEG).
+        schema:
+          type: string
+          pattern: "^[A-Z]{3,}$"
+    messages:
+      deadLetteredRoutingOutcome:
+        $ref: '#/components/messages/DeadLetteredRoutingOutcome'
+
 operations:
   publishRoutingOutcome:
     action: send
@@ -45,6 +70,20 @@ operations:
       HTTP-only). The relay publishes keyed by `(originatingLegalEntityCode, routingId)`.
     messages:
       - $ref: '#/channels/routedOrderOutcome/messages/routingOutcomeV1'
+
+  deadLetterRoutingOutcome:
+    action: send
+    channel:
+      $ref: '#/channels/routedOrderOutcomeDeadLetter'
+    summary: Consuming client deployment quarantines a leg-B record it cannot apply
+    description: |
+      The consuming deployment is the sole publisher. A record is dead-lettered when it is
+      classified `PAIR_INTEGRITY` (missing client-side order, foreign LegalEntity, or a terminal
+      the order cannot take) after bounded retry (`mmx.cross-org.consumer-max-attempts`), or
+      `MALFORMED_PAYLOAD` on the first failure (no retry). Transient failures are never
+      dead-lettered. Nothing replays the topic automatically.
+    messages:
+      - $ref: '#/channels/routedOrderOutcomeDeadLetter/messages/deadLetteredRoutingOutcome'
 
 components:
   messages:
@@ -63,3 +102,54 @@ components:
               UUID crosses the boundary.
       payload:
         $ref: './schemas/RoutingOutcomeV1.json'
+
+    DeadLetteredRoutingOutcome:
+      name: DeadLetteredRoutingOutcome
+      title: Dead-lettered leg-B record (verbatim copy plus diagnostic headers)
+      summary: Original routedOrderOutcome record, byte-for-byte, with mmx-dlq-* diagnostic headers
+      bindings:
+        kafka:
+          key:
+            type: string
+            description: The original record key, copied verbatim (may be absent or malformed).
+      headers:
+        type: object
+        required:
+          - mmx-dlq-failure-class
+          - mmx-dlq-failure-reason
+          - mmx-dlq-source-topic
+          - mmx-dlq-source-partition
+          - mmx-dlq-source-offset
+          - mmx-dlq-attempts
+          - mmx-dlq-detected-at
+        description: |
+          UTF-8 string Kafka headers; these are the contract. Spring Kafka's own `kafka_dlt-*`
+          headers may also be present but are not part of the contract.
+        properties:
+          mmx-dlq-failure-class:
+            type: string
+            enum: [PAIR_INTEGRITY, MALFORMED_PAYLOAD]
+            description: Why the record was quarantined.
+          mmx-dlq-failure-reason:
+            type: string
+            description: Human-readable failure reason.
+          mmx-dlq-source-topic:
+            type: string
+            description: Topic the record was consumed from.
+          mmx-dlq-source-partition:
+            type: string
+            description: Source partition, as a decimal string.
+          mmx-dlq-source-offset:
+            type: string
+            description: Source offset, as a decimal string.
+          mmx-dlq-attempts:
+            type: string
+            description: Delivery attempts made before dead-lettering, as a decimal string.
+          mmx-dlq-detected-at:
+            type: string
+            description: ISO-8601 instant at which the failure was classified.
+      payload:
+        description: |
+          The original record value, copied verbatim. Opaque: it may be malformed and is not
+          governed by the Schema Registry. Absent a valid payload, consumers MUST NOT assume
+          the `RoutingOutcomeV1` schema applies.

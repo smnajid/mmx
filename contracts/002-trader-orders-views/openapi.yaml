@@ -1385,11 +1385,25 @@ components:
           type: string
           nullable: true
           description: Present when the order is rejected.
+        rejectionOrigin:
+          $ref: "#/components/schemas/RejectionOrigin"
+          nullable: true
+          description: |
+            Classifies a rejected order: `TRADER` = desk decision rejecting an existing order (including a
+            propagated hub-trader reject); `ROUTING_FAILURE` = the route itself failed (no hub-side order
+            lifecycle exists, or the route never completed). Set on rejected orders only; omitted when null
+            (not rejected, or rejected before origin tracking), omit-null serialization.
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
 
     HandoffStatus:
       type: string
       enum: [PENDING, PUBLISHED, FAILED]
       description: Integration handoff state for executed-not-accounted rows (distinct from lifecycle OrderStatus).
+
+    RejectionOrigin:
+      type: string
+      enum: [TRADER, ROUTING_FAILURE]
+      description: Why an order was rejected (distinct from the free-text rejectionReason).
 
     MarkOrderAccountedRequest:
       type: object
@@ -1490,6 +1504,15 @@ components:
         rejectionReason:
           type: string
           nullable: true
+        rejectionOrigin:
+          $ref: "#/components/schemas/RejectionOrigin"
+          nullable: true
+          description: |
+            Classifies a rejected order: `TRADER` = desk decision rejecting an existing order (including a
+            propagated hub-trader reject); `ROUTING_FAILURE` = the route itself failed (no hub-side order
+            lifecycle exists, or the route never completed). Set on rejected orders only; omitted when null
+            (not rejected, or rejected before origin tracking), omit-null serialization.
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
         createdAt:
           type: string
           format: date-time

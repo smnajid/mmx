@@ -10,31 +10,31 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
 ## 1. Contracts (contract-first; before any adapter, controller or frontend task)
 
-- [ ] 1.1 [backend] Write failing cases in `ContractSyncVerificationTest` (`mmx-bootstrap`, `integration`, no Spring context) against `contracts/007-cross-org-routing/asyncapi.yaml`:
+- [x] 1.1 [backend] Write failing cases in `ContractSyncVerificationTest` (`mmx-bootstrap`, `integration`, no Spring context) against `contracts/007-cross-org-routing/asyncapi.yaml`:
   - a dead-letter channel with address `mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}`, declaring both parameters;
   - a consumer-owned `send` operation on it;
   - a message whose `headers` schema lists `mmx-dlq-failure-class` (enum `PAIR_INTEGRITY`, `MALFORMED_PAYLOAD`), `mmx-dlq-failure-reason`, `mmx-dlq-source-topic`, `mmx-dlq-source-partition`, `mmx-dlq-source-offset`, `mmx-dlq-attempts` and `mmx-dlq-detected-at`.
 
   `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=ContractSyncVerificationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 1.2 [backend] Update `contracts/007-cross-org-routing/asyncapi.yaml` and its prose mirror `asyncapi-v1.md` until 1.1 is green.
+- [x] 1.2 [backend] Update `contracts/007-cross-org-routing/asyncapi.yaml` and its prose mirror `asyncapi-v1.md` until 1.1 is green.
   - Example: `mmx.routed-order-outcome.LODH.dlq.CGEG`.
   - Owned and produced by the consuming deployment; the hub holds no ACL.
   - The key and value are the original record verbatim (the value is opaque and may be malformed, so it is not registry-governed).
   - No automatic replay.
   - The existing `routedOrderOutcome` channel is unchanged.
-- [ ] 1.3 [backend] Write failing cases in `ContractSyncVerificationTest`, following the existing `openApiCodegen_handoffStatus_*` cases:
+- [x] 1.3 [backend] Write failing cases in `ContractSyncVerificationTest`, following the existing `openApiCodegen_handoffStatus_*` cases:
   - the generated `OrderSummaryResponse` and `OrderDetailsResponse` expose `getRejectionOrigin()`;
   - the generated `RejectionOrigin` enum declares exactly `TRADER` and `ROUTING_FAILURE`.
 
   `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=ContractSyncVerificationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 1.4 [backend] Update `contracts/002-trader-orders-views/openapi.yaml` and `api-v1.md` until 1.3 is green:
+- [x] 1.4 [backend] Update `contracts/002-trader-orders-views/openapi.yaml` and `api-v1.md` until 1.3 is green:
   - add a `RejectionOrigin` schema (enum `TRADER`, `ROUTING_FAILURE`);
   - add an optional, nullable `rejectionOrigin` to `OrderSummaryResponse` and `OrderDetailsResponse`, with omit-null serialization like `handoffStatus` (`x-field-extra-annotation` `NON_NULL`);
   - in `api-v1.md`, add the field to the summary and detail JSON shapes and say when it is set: rejected orders only, absent for historical rejects.
 
   All existing fields stay unchanged (additive, BACKWARD-compatible).
-- [ ] 1.5 [backend] Codegen gate: `cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests` succeeds.
-- [ ] 1.6 [frontend] Regenerate and typecheck the API types: `cd frontend && npm run verify:contracts` is green. Never hand-edit `src/app/core/api/generated/`. This change makes no UI change.
+- [x] 1.5 [backend] Codegen gate: `cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests` succeeds.
+- [x] 1.6 [frontend] Regenerate and typecheck the API types: `cd frontend && npm run verify:contracts` is green. Never hand-edit `src/app/core/api/generated/`. This change makes no UI change.
 
 ## 2. adapter-out-persistence + bootstrap: nullable `rejection_origin` column (red-first)
 
