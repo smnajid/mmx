@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -30,7 +31,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -70,13 +73,13 @@ class RoutingOutcomeRelayWorkerTest {
                     Pageable page = inv.getArgument(1);
                     return table.stream()
                             .filter(r -> PENDING.equals(r.getStatus()))
-                            .sorted(java.util.Comparator.comparing(RoutingOutcomeOutboxEntity::getCreatedAt))
+                            .sorted(Comparator.comparing(RoutingOutcomeOutboxEntity::getCreatedAt))
                             .limit(page.getPageSize())
                             .toList();
                 });
         lenient().when(kafkaTemplate.send(eq(TOPIC), anyString(), anyString()))
                 .thenAnswer(inv -> brokerUp
-                        ? CompletableFuture.completedFuture(org.mockito.Mockito.mock(SendResult.class))
+                        ? CompletableFuture.completedFuture(mock(SendResult.class))
                         : CompletableFuture.failedFuture(new RuntimeException("broker unavailable")));
     }
 
@@ -140,7 +143,7 @@ class RoutingOutcomeRelayWorkerTest {
         assertThat(accepted.getStatus()).isEqualTo(PENDING);
         assertThat(executed.getStatus()).as("a later outcome never overtakes an earlier one").isEqualTo(PENDING);
         assertThat(accepted.getPublishAttempts()).as("not retried before its backoff").isEqualTo(1);
-        verify(kafkaTemplate, org.mockito.Mockito.times(1)).send(eq(TOPIC), anyString(), anyString());
+        verify(kafkaTemplate, times(1)).send(eq(TOPIC), anyString(), anyString());
     }
 
     @Test

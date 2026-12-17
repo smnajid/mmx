@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.kafka.listener.MessageListenerContainer;
@@ -14,6 +15,8 @@ import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.util.backoff.BackOff;
 import org.springframework.util.backoff.BackOffExecution;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,8 +141,8 @@ class RoutingOutcomeFailureClassifierTest {
     }
 
     private static final class ConsumerRecordRecovererSpy
-            implements org.springframework.kafka.listener.ConsumerRecordRecoverer {
-        final java.util.List<ConsumerRecord<?, ?>> recovered = new java.util.ArrayList<>();
+            implements ConsumerRecordRecoverer {
+        final List<ConsumerRecord<?, ?>> recovered = new ArrayList<>();
 
         @Override
         public void accept(ConsumerRecord<?, ?> record, Exception failure) {

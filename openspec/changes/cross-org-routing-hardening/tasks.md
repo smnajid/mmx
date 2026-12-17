@@ -164,19 +164,19 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
 ## 9. Docs (ADR, CONTEXT, Serena memory)
 
-- [ ] 9.1 [docs] Extend the existing *Cross-org relaxation* section of `docs/adr/0002-routed-order-is-two-linked-records.md`; do not rewrite it. Add:
+- [x] 9.1 [docs] Extend the existing *Cross-org relaxation* section of `docs/adr/0002-routed-order-is-two-linked-records.md`; do not rewrite it. Add:
   - **Consumer:** a broken pair (missing client, foreign LegalEntity, impossible terminal) gets bounded retry, then a dead-letter to the consumer-owned topic with one ERROR log line. A malformed record is dead-lettered at once. A transient failure is retried and never skipped.
   - **Hub relay:** it retries until published, in creation order. Rows left `FAILED` by the old relay are re-queued manually.
   - **Detection:** "a stuck outbox row triggers an ops alert" now relies on the relay's WARN per failed publish. Alerting on it is platform-owned.
 
   Verify with `scripts/check-doc-refs.sh`.
-- [ ] 9.2 [docs] Update `CONTEXT.md`, then run `scripts/check-doc-refs.sh`:
+- [x] 9.2 [docs] Update `CONTEXT.md`, then run `scripts/check-doc-refs.sh`:
   - under *Cancelled / Rejected*, say the rejection origin is persisted and readable on order summary and detail;
   - add the leg-B dead-letter quarantine (consumer-owned `mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}`) to the routing terms;
   - fix *RoutingOutcomeV1*: it is published to `mmx.routed-order-outcome.{hubOrgCode}`, and `mmx.cross-org.outcome-topic` is the property name.
 
   Respect the `_Avoid_` terms.
-- [ ] 9.3 [docs] Update the Serena memory `.serena/memories/backend/core.md`, then verify with `scripts/check-doc-refs.sh`. Record:
+- [x] 9.3 [docs] Update the Serena memory `.serena/memories/backend/core.md`, then verify with `scripts/check-doc-refs.sh`. Record:
   - the leg-B listener's own container factory, its failure classes and the dead-letter topic;
   - that without that factory, Spring Kafka's default skips after 10 zero-delay attempts;
   - that the routing-outcome relay has no `FAILED` state;
@@ -185,7 +185,7 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 ## 10. Final verification (single gate)
 
 - [ ] 10.1 Run full `cd backend && mvn test` — all modules green
-- [ ] 10.2 Check spec–code parity and finish:
+- [x] 10.2 Check spec–code parity and finish:
   - `openspec validate cross-org-routing-hardening --strict` passes;
   - parity is confirmed for:
     - the rejection origin at every reject site, persisted and returned by the 002 summary and detail;

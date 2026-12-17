@@ -12,7 +12,11 @@ In **cross-Organisation** routing (Leg A / Leg B), the two records live in **sep
 
 - The client-side order may exist in `Received` without a hub-side order (Leg A in flight or hub unreachable). This is expected — **silence is never terminal** (ADR 0006).
 - The hub-side order is created in the hub's `AcceptRoutedHubOrderUseCase` transaction, which also commits a Leg B `ACCEPTED` outbox row. If the HTTP response is lost (network failure after commit), the hub-side order exists but the client does not yet know — the Leg B Kafka event eventually reconciles this.
-- A **routing-outcome relay** (`RoutingOutcomeRelay`) drains the outbox and publishes Leg B events. A stuck outbox row triggers an ops alert — the pair is eventually consistent, not atomically guaranteed.
+- A **routing-outcome relay** (`RoutingOutcomeRelay`) drains the outbox and publishes Leg B events. The pair is eventually consistent, not atomically guaranteed.
+  - **Hub relay:** it retries until published, in creation order (head-of-line), with capped backoff; it never marks a row `FAILED`. Rows left `FAILED` by the old relay are re-queued manually (runbook: after operations have reviewed them, since outcomes may be old, run on `routing_outcome_outbox` (V25): set `status = 'PENDING'`, `publish_attempts = 0`, `last_attempt_at = NULL` where `status = 'FAILED'`).
+  - **Consumer:** the client's Leg B listener has its own error handler. A broken pair (missing client-side order, foreign LegalEntity, impossible terminal) gets bounded retry (`mmx.cross-org.consumer-max-attempts`, default 3), then is dead-lettered to the consumer-owned topic `mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}` with one ERROR log line (never the payload or reason text). A malformed record (including a null value or tombstone) is dead-lettered at once. A transient failure is retried with capped backoff and never skipped or dead-lettered. There is no automatic replay of the dead-letter topic.
+  - **Detection:** a stuck outbox row now surfaces as the relay's WARN log per failed publish; a dead-lettered outcome surfaces as the consumer's ERROR line. Alerting on both is platform-owned.
+  - **Known gap:** after a Leg A timeout the client-side order stays `Received` without a persisted routing id, so a later Leg B outcome for it is dead-lettered as a broken pair. It is to be fixed by the separate Leg A re-send change.
 - The hub dedupes on `(originatingLegalEntityCode, routingId)` so a Leg A retry after a network blip resolves to the same hub-side order — no duplicate.
 
 This relaxation does not change the two-record model — it changes only the consistency guarantee from atomic to eventual. The routing id remains the sole correlation key across deployments.
@@ -27,5 +31,5 @@ This relaxation does not change the two-record model — it changes only the con
 - Status must be synchronised: in local routing, hub trader execution synchronously sets the client-side order `Executed` in the same transaction; in cross-org routing, terminal outcomes propagate asynchronously via Leg B Kafka events (ADR 0006). Terminal outcomes propagate; hub-internal `Assigned` does not.
 - Two idempotency keys: the client PM's `ExternalOrderReference` (client-side) and the deterministic routing id (hub-side). In cross-org routing, the hub additionally keys on `(originatingLegalEntityCode, routingId)` to reject cross-deployment replays.
 - `Accounted` is reached independently on each side via separate accounted callbacks.
-- In cross-org routing, pair-integrity is eventual (detect + alert), not atomic (prevent). The outbox relay is the consistency mechanism; a stuck outbox row is the alert signal.
+- In cross-org routing, pair-integrity is eventual (detect + alert), not atomic (prevent). The outbox relay is the consistency mechanism; a stuck outbox row (relay WARN) or a dead-lettered outcome (consumer ERROR) is the alert signal.
 

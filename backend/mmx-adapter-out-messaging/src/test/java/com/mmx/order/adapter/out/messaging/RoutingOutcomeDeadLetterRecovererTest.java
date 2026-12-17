@@ -23,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,10 +111,10 @@ class RoutingOutcomeDeadLetterRecovererTest {
     void logs_exactly_one_error_line_without_the_payload() {
         recoverer.accept(record(5, 42L, "CGD", SECRET_PAYLOAD), pairIntegrity());
 
-        List<ILoggingEvent> errors = logs.list.stream().filter(e -> e.getLevel() == Level.ERROR).toList();
         assertThat(logs.list).hasSize(1);
-        assertThat(errors).hasSize(1);
-        String line = errors.get(0).getFormattedMessage();
+        ILoggingEvent event = logs.list.get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        String line = event.getFormattedMessage();
         assertThat(line)
                 .contains("PAIR_INTEGRITY")
                 .contains(SOURCE_TOPIC)
@@ -124,7 +123,7 @@ class RoutingOutcomeDeadLetterRecovererTest {
                 .contains("attempts=3")
                 .doesNotContain("secret")
                 .doesNotContain("9999");
-        assertThat(errors.get(0).getThrowableProxy()).as("no stack trace, which could echo payload text").isNull();
+        assertThat(event.getThrowableProxy()).as("no stack trace, which could echo payload text").isNull();
     }
 
     @Test

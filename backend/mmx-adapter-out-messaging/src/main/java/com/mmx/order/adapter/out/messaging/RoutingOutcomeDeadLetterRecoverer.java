@@ -83,13 +83,8 @@ public class RoutingOutcomeDeadLetterRecoverer implements ConsumerRecordRecovere
 
     /** The message of the classified exception, not of the container wrapper around it. */
     private static String reason(Throwable failure) {
-        for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {
-            if (t instanceof MalformedRoutingOutcomeException
-                    || t instanceof com.mmx.order.domain.exception.RoutedOrderPairIntegrityException) {
-                return String.valueOf(t.getMessage());
-            }
-        }
-        return String.valueOf(failure.getMessage());
+        Throwable classified = RoutingOutcomeFailureClassifier.classifiedCause(failure);
+        return String.valueOf((classified != null ? classified : failure).getMessage());
     }
 
     private static void add(Headers headers, String name, String value) {
