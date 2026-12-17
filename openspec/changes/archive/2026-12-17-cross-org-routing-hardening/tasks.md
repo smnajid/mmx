@@ -184,7 +184,7 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
 ## 10. Final verification (single gate)
 
-- [ ] 10.1 Run full `cd backend && mvn test` — all modules green
+- [x] 10.1 Run full `cd backend && mvn test` — all modules green
 - [x] 10.2 Check spec–code parity and finish:
   - `openspec validate cross-org-routing-hardening --strict` passes;
   - parity is confirmed for:
