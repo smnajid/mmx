@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -110,6 +111,72 @@ class RoutingOutcomeConsumerTest {
                 """.formatted(OCCURRED_AT)));
 
         verify(useCase, never()).apply(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void invalid_json_is_malformed() {
+        assertThatThrownBy(() -> consumer.onRoutingOutcome("{not json"))
+                .isInstanceOf(MalformedRoutingOutcomeException.class);
+        verify(useCase, never()).apply(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void null_payload_is_malformed() {
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(null))
+                .isInstanceOf(MalformedRoutingOutcomeException.class);
+    }
+
+    @Test
+    void missing_required_field_is_malformed() {
+        String withoutRoutingId = json("ACCEPTED", OWN_LE, """
+                "acceptedAt": "%s"
+                """.formatted(OCCURRED_AT)).replace("\"routingId\": \"" + ROUTING_ID + "\",", "");
+
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(withoutRoutingId))
+                .isInstanceOf(MalformedRoutingOutcomeException.class)
+                .hasMessageContaining("routingId");
+    }
+
+    @Test
+    void missing_variant_field_is_malformed() {
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(json("REJECTED", OWN_LE, """
+                "rejectedAt": "%s"
+                """.formatted(OCCURRED_AT))))
+                .isInstanceOf(MalformedRoutingOutcomeException.class)
+                .hasMessageContaining("reason");
+    }
+
+    @Test
+    void unknown_outcome_type_is_malformed() {
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(json("TELEPORTED", OWN_LE, """
+                "acceptedAt": "%s"
+                """.formatted(OCCURRED_AT))))
+                .isInstanceOf(MalformedRoutingOutcomeException.class)
+                .hasMessageContaining("TELEPORTED");
+    }
+
+    @Test
+    void unparseable_values_are_malformed_not_transient() {
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(json("ACCEPTED", OWN_LE, """
+                "acceptedAt": "%s"
+                """.formatted(OCCURRED_AT)).replace(OCCURRED_AT.toString(), "yesterday")))
+                .isInstanceOf(MalformedRoutingOutcomeException.class);
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(json("ACCEPTED", OWN_LE, """
+                "acceptedAt": "%s"
+                """.formatted(OCCURRED_AT)).replace(ROUTING_ID, "not-a-uuid")))
+                .isInstanceOf(MalformedRoutingOutcomeException.class);
+    }
+
+    @Test
+    void failure_of_the_use_case_is_not_reclassified_as_malformed() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
+                .when(useCase).apply(org.mockito.ArgumentMatchers.any());
+
+        assertThatThrownBy(() -> consumer.onRoutingOutcome(json("ACCEPTED", OWN_LE, """
+                "acceptedAt": "%s"
+                """.formatted(OCCURRED_AT))))
+                .isNotInstanceOf(MalformedRoutingOutcomeException.class)
+                .hasMessage("db down");
     }
 
     private RemoteOrderOutcome captureApplied() {

@@ -49,9 +49,9 @@ The client deployment's leg-B consumer SHALL handle a failed record by its failu
 
 - **Broken pair.** When the same record yields `RoutedOrderPairIntegrityException` on a bounded number of consecutive attempts (configurable, default 3), the consumer SHALL:
   1. publish the original record to the consumer-owned dead-letter topic (governed by `back-office-outbound-messaging`);
-  2. emit an operational signal: an ERROR log and the dead-lettered counter;
+  2. log one ERROR line identifying the record (failure class, source topic, partition and offset, attempt count), never the payload;
   3. commit the offset, so the consumer advances past the record.
-- **Malformed payload** (not valid JSON, a required field missing, or an unknown `outcomeType`). The consumer SHALL dead-letter the record on its first failure, without retry, emit the same signal, and commit the offset.
+- **Malformed payload** (not valid JSON, a required field missing, or an unknown `outcomeType`). The consumer SHALL dead-letter the record on its first failure, without retry, log the same ERROR line, and commit the offset.
 - **Any other failure** (transient; e.g. the consumer's database is unavailable). The consumer SHALL retry the record with capped exponential backoff and no attempt limit until it succeeds. Later records on the same partition SHALL wait. The record SHALL NOT be dead-lettered and SHALL NOT be skipped.
 
 A dead-lettered record SHALL NOT change any order.
@@ -68,7 +68,7 @@ The local hub-side throw-and-rollback on a missing local client-side order (the 
 #### Scenario: Deterministic broken pair is dead-lettered after bounded retries
 
 - **WHEN** a leg-B outcome for a remote pair repeatedly yields `RoutedOrderPairIntegrityException` because the client-side order is missing, up to the configured attempt count
-- **THEN** the record is published to the dead-letter topic, the dead-lettered counter increases, and the consumer offset advances past it
+- **THEN** the record is published to the dead-letter topic, one ERROR line identifies it without its payload, and the consumer offset advances past it
 
 #### Scenario: Mismatched terminal is a broken pair
 
@@ -94,31 +94,3 @@ The local hub-side throw-and-rollback on a missing local client-side order (the 
 
 - **WHEN** a record is published to the dead-letter topic
 - **THEN** it carries the original key and value unchanged plus the failure class and reason, source topic, partition and offset, attempt count, and detected-at timestamp
-
----
-
-### Requirement: Stuck remote client-side orders are measured, not transitioned
-
-A client deployment SHALL expose, separately for remote client-side orders in `RECEIVED` and in `ROUTED`:
-
-- the number of such orders;
-- the age of the oldest of them (time since its last status change), or zero when there is none.
-
-These measurements make a silent route visible: a `RECEIVED` order whose leg A never completed, or a `ROUTED` order whose terminal outcome never arrived.
-
-The measurements SHALL NOT transition any order, and the system SHALL NOT run a periodic sweep over these orders. Consistent with "silence is never terminal", resolving a stuck order is an operational or reconciliation act, not a domain transition. Staleness thresholds and alerting SHALL be owned by the platform, not by MMX.
-
-#### Scenario: A stuck Received order is visible
-
-- **WHEN** a remote client-side order stays `RECEIVED` after the leg-A gateway stopped retrying
-- **THEN** the `RECEIVED` count includes it, the oldest `RECEIVED` age keeps growing, and the order remains `RECEIVED`
-
-#### Scenario: A Routed order awaiting its outcome is measured without transition
-
-- **WHEN** a remote client-side order has been `ROUTED` for some time without a terminal outcome
-- **THEN** the `ROUTED` count includes it, the oldest `ROUTED` age is at least that time, and the order remains `ROUTED`
-
-#### Scenario: An order that reaches terminal leaves the measurement
-
-- **WHEN** a remote client-side order in `ROUTED` receives its terminal outcome
-- **THEN** it is no longer counted in `ROUTED`, and when no order remains in that status the oldest age is zero

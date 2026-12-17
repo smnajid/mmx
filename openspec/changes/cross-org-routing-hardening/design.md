@@ -21,12 +21,11 @@ See proposal.md (*Why*, *Already in place*, *Non-goals / follow-ups*). This desi
   - It keys records by `originatingLegalEntityCode` only. This drifts from contract 007, which declares a composite `(originatingLegalEntityCode, routingId)` key, and is out of scope here.
 - **Hexagonal constraint.** `ArchitectureRules.applicationFrameworkIsolation` forbids Spring in `mmx-application`.
 - **Observability.**
-  - `spring-boot-starter-actuator` is present (exposure `health,info`). Spring Boot's `KafkaMetricsAutoConfiguration` binds Kafka client metrics (e.g. consumer `records-lag-max`) to Micrometer for the auto-configured consumer and producer factories.
-  - `micrometer-core` is only optional in `spring-kafka`, so `mmx-adapter-out-messaging` and `mmx-adapter-out-persistence` do not have it yet.
+  - Spring Boot's `KafkaMetricsAutoConfiguration` binds Kafka client metrics (e.g. consumer `records-lag-max`) for the auto-configured consumer and producer factories. MMX has no custom meters, and this change adds none (D4).
 - **Config.** `application-cgeg.yml` has `mmx.cross-org.retry.*`, the **leg-A** gateway retry and circuit-breaker. The leg-B consumer settings must not reuse it.
 - **Migrations.** Flyway lives in `mmx-bootstrap/src/main/resources/db/migration/` (latest V27). Persistence integration tests run H2 + Flyway from a **copy** in `mmx-adapter-out-persistence/src/test/resources/db/migration/`.
 
-Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-propagation-architecture.md` shaped the local propagation this change must not regress. `PRD.md` candidate #8 (`OrderRepository` decomposition) is deferred, so this design adds **no** method to the fat `OrderRepository` port. The client-order gauges query the table from inside the persistence adapter instead of going through an application port.
+Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-propagation-architecture.md` shaped the local propagation this change must not regress. `PRD.md` candidate #8 (`OrderRepository` decomposition) is deferred, so this design adds **no** method to the fat `OrderRepository` port.
 
 ## Goals / Non-Goals
 
@@ -35,10 +34,10 @@ Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-
 - Every reject records the right `RejectionOrigin`. The origin survives a reload and is readable on order summary and detail.
 - No leg-B outcome is ever silently skipped or abandoned. On the client, deterministic failures are quarantined and transient failures are retried until they succeed. On the hub, the relay retries until it publishes, in creation order.
 - The dead-letter channel and the new response field are declared contract-first.
-- A stuck remote client-side order, an unpublished outcome, and a quarantined outcome are each visible as a metric.
-- Complete ADR-0002's "detect + alert".
+- A quarantined outcome is visible as one ERROR log line.
+- Complete ADR-0002's apply-time half.
 
-**Non-Goals:** see proposal.md *Non-goals / follow-ups*: the routing-key accounted callback, re-sending leg A, a UI label, re-queueing legacy `FAILED` rows, the metrics brand, thresholds and alerting, and auto-replay. Also out of scope:
+**Non-Goals:** see proposal.md *Non-goals / follow-ups*: the routing-key accounted callback, re-sending leg A, a UI label, re-queueing legacy `FAILED` rows, operational gauges and actuator `metrics` exposure, thresholds and alerting, and auto-replay. Also out of scope:
 
 - Generalising beyond CGD→LOC (V2).
 - Fixing the relay's record-key drift from contract 007.
@@ -89,7 +88,7 @@ Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-
   - Key and value are copied **verbatim**. The value is opaque, may be malformed, and is not registry-governed.
   - Diagnostics travel as UTF-8 string headers, which are the contract: `mmx-dlq-failure-class` (`PAIR_INTEGRITY` | `MALFORMED_PAYLOAD`), `mmx-dlq-failure-reason`, `mmx-dlq-source-topic`, `mmx-dlq-source-partition`, `mmx-dlq-source-offset`, `mmx-dlq-attempts`, and `mmx-dlq-detected-at` (ISO-8601).
   - Spring Kafka's own `kafka_dlt-*` headers may also be present but are not part of the contract.
-- **Signal.** The recoverer logs at ERROR with the source coordinates, plus `(originatingLegalEntityCode, routingId)` when decodable. It increments `mmx.routing.outcome.dead.lettered{failureClass}`. Both tags are registered at startup, so the counter is listed before the first quarantine. The application `OperationalSignalPort` is not used, because the quarantine decision is taken in the adapter.
+- **Signal.** The recoverer logs one ERROR line per dead-lettered record, with no payload (D4). The application `OperationalSignalPort` is not used, because the quarantine decision is taken in the adapter.
 - **Local path unchanged.** The in-process `RoutedOrderOutcomePropagationService` throw inside the hub execute transaction still rolls back the hub terminal.
 
 ### D3: The routing-outcome relay retries until published, in creation order
@@ -97,54 +96,47 @@ Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-
 - **Behaviour.** `RoutingOutcomeRelayWorker` keeps a failed row `PENDING`. It records `publish_attempts` and `last_attempt_at` (both columns exist since V25, so no migration is needed) from an injected `java.time.Clock`. It never sets `FAILED`.
 - **Backoff.** The oldest `PENDING` row is due when `now ≥ last_attempt_at + min(initial × 2^(attempts−1), max)`. Properties: `mmx.routing-outcome.outbox.initial-backoff-ms` (1000) and `max-backoff-ms` (60000), replacing the routing-outcome `max-publish-attempts`. The back-office and on-call relays keep their own rules.
 - **Ordering.** The relay only ever looks at the oldest `PENDING` row. While that row is not due, the batch ends without publishing anything, so a later outcome (e.g. `EXECUTED`) can never overtake an earlier one (`ACCEPTED`). Publish failures are broker-wide, so this head-of-line wait costs nothing in practice.
-- **Legacy `FAILED` rows** left by the old relay are not re-queued automatically. They count in the outbox-age gauge, and re-queueing them (`status = 'PENDING'`) is a runbook step. An automatic data migration was rejected: it would replay outcomes of unknown age before operations have reviewed them.
+- **Legacy `FAILED` rows** left by the old relay are not re-queued automatically. They stay in the outbox table as `FAILED`, and re-queueing them (`status = 'PENDING'`) is a runbook step. An automatic data migration was rejected: it would replay outcomes of unknown age before operations have reviewed them.
 
-### D4: Operational signals: three meter families, platform alerts
+### D4: No MMX metrics in this change; the dead-letter ERROR log is the signal
 
-MMX emits exactly these meters (Micrometer, adapter-level, exposed through actuator `metrics`; export registry is a platform choice):
+- **Cut (user decision, scope option A).** The planned meters are dropped: the hub outbox oldest-unpublished-age gauge, the stuck `RECEIVED`/`ROUTED` client-order gauges, the dead-lettered counter, and actuator `metrics` exposure. They are deferred until a platform scrapes them (proposal *Non-goals / follow-ups*). Without a scraper, they would be code and tests with no consumer, and `micrometer-core` would be added to two adapters for nothing.
+- **ERROR log instead of a counter.** The dead-letter recoverer logs exactly one ERROR line per dead-lettered record. The line carries the failure class, source topic, partition and offset, and attempt count. It never logs the payload, because the value may be malformed or large and is already kept verbatim on the dead-letter topic. Log-based alerting can key on this line, and it needs no new dependency.
+- **What stays observable without MMX code.**
+  - The relay's existing WARN on every failed publish.
+  - Consumer lag and broker health from the Kafka client metrics that `KafkaMetricsAutoConfiguration` binds. The dedicated listener factory (D2) is built on the auto-configured `ConsumerFactory`, so that binding is kept.
+- **No sweep and no transition.** A stuck order stays in its status. That honours wayfinder ticket 08 (thread 2) and "silence is never terminal"; detection waits for the deferred gauges.
 
-| Meter | Deployment | Source |
-|---|---|---|
-| `mmx.routing.outcome.outbox.oldest.unpublished.age` (time gauge; 0 when none) | hub | `mmx-adapter-out-messaging`: `now − created_at` of the oldest `routing_outcome_outbox` row in `PENDING` or `FAILED` (`SpringDataRoutingOutcomeOutboxRepository.findFirstByStatusInOrderByCreatedAtAsc`) |
-| `mmx.routing.outcome.dead.lettered{failureClass}` (counter) | client | dead-letter recoverer (D2) |
-| `mmx.routed.client.orders{status}` (gauge) and `mmx.routed.client.orders.oldest.age{status}` (time gauge), `status ∈ {RECEIVED, ROUTED}` | client | `mmx-adapter-out-persistence`: aggregate count and `min(updated_at)` over orders of `mmx.cross-org.own-legal-entity-codes` in that status. On a client deployment every order is a remote client-side order (V1). |
-
-- Consumer lag and broker health are **not** MMX code. They come from the Kafka client metrics bound by `KafkaMetricsAutoConfiguration` and from the platform's broker monitoring.
-- Thresholds, alert rules, and the "stale" definition belong to the platform.
-- No gauge transitions an order, and there is no application sweep. That honours wayfinder ticket 08 (thread 2: stale-`Routed` is a dashboard signal, not a mechanism) and "silence is never terminal".
-- Including `RECEIVED` makes visible the orders left there by the known leg-A defect (proposal *Non-goals*).
-- `micrometer-core` (Boot-managed version) is added to the two adapter modules.
-
-### D5: ADR-0002: add the apply-time half and the signals
+### D5: ADR-0002: add the apply-time half
 
 Extend ADR-0002's existing *Cross-org relaxation* section without rewriting it:
 
-- `ApplyRemoteOrderOutcomeUseCase` detects a broken pair, then bounded retry, then dead-letter plus counter.
+- `ApplyRemoteOrderOutcomeUseCase` detects a broken pair, then bounded retry, then dead-letter plus an ERROR log.
 - Malformed outcomes are dead-lettered at once.
 - Transient failures are retried and never skipped.
 - The hub relay retries until published, in order.
-- "A stuck outbox row triggers an ops alert" becomes: the oldest-unpublished-age gauge is the signal, and alerting is platform-owned.
+- "A stuck outbox row triggers an ops alert": the relay WARN per failed publish is the MMX signal; alerting on it is platform-owned.
 - Local pairs keep atomic throw-and-rollback.
 
 ## Risks / Trade-offs
 
 - **[Risk] A dead-lettered record later becomes recoverable** (e.g. a delayed client-side commit). → 3 attempts with a 1 s backoff before dead-lettering. The record is kept verbatim with diagnostics, and the runbook covers re-injection.
-- **[Risk] A transient failure blocks a consumer partition, or a broker outage blocks the hub relay, indefinitely.** → By design: skipping or abandoning is data loss. Consumer lag and the outbox-age gauge surface it. Backoff caps (30 s / 60 s) keep recovery quick, and the consumer cap stays below `max.poll.interval.ms`.
+- **[Risk] A transient failure blocks a consumer partition, or a broker outage blocks the hub relay, indefinitely.** → By design: skipping or abandoning is data loss. Consumer lag (Kafka client metrics) and the relay WARN log surface it. Backoff caps (30 s / 60 s) keep recovery quick, and the consumer cap stays below `max.poll.interval.ms`.
 - **[Risk] A routing-failure site added later forgets the origin.** → `rejectAsRoutingFailure` is the only system-originated reject, tests cover every site, and historical `null` is honest.
 - **[Risk] The persistence test migration copy drifts.** → V28 is added to both locations, and `JpaOrderRepositoryTest` fails without it.
-- **[Risk] The client-order gauges query the order table on every scrape.** → One aggregate query per status over a small client deployment. If it grows, cache it with a short TTL.
 - **[Trade-off]** Nullable `rejection_origin`: origin-filtered queries exclude history, and `rejectionOrigin` is `null` on historical rows.
 - **[Trade-off]** Head-of-line relay ordering: one stuck row blocks all later rows, which is acceptable because failures are broker-wide.
+- **[Trade-off]** No gauges: a stuck `RECEIVED`/`ROUTED` order is still found only by query or reconciliation until the deferred gauges ship.
 
 ## Migration Plan
 
 1. Contracts (additive): the 007 AsyncAPI dead-letter channel, and the 002 `RejectionOrigin` plus `rejectionOrigin` fields.
 2. Flyway V28 (additive, nullable, no backfill) plus the persistence test copy.
 3. Application: origin at every reject site, and the impossible-terminal translation.
-4. Adapters: REST mapping, consumer classification and dead-letter, relay backoff, meters.
-5. Bootstrap wiring per role, actuator `metrics` exposure, and topic provisioning (`scripts/provision-topics.sh`).
+4. Adapters: REST mapping, consumer classification and dead-letter, relay backoff.
+5. Bootstrap wiring (client-role listener factory) and topic provisioning (`scripts/provision-topics.sh`).
 6. Rollback:
-   - the column is nullable and the contract fields are optional, so revert the code;
+   - the column is nullable and the contract fields are additive, so revert the code;
    - without the error handler, the listener falls back to Spring Kafka's default (log and skip);
    - the old relay would again mark `FAILED` after 5 attempts;
    - the dead-letter topic simply stops receiving.

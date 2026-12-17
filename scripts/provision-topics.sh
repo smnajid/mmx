@@ -5,6 +5,9 @@
 # cross-org-routing-transport change). The topic is LODH-owned and org-suffixed
 # (mmx.routed-order-outcome.LODH); the client deployment (CGEG) holds a consume-only ACL.
 #
+# Also provisioned: the CGEG-owned leg-B dead-letter topic mmx.routed-order-outcome.LODH.dlq.CGEG
+# (cross-org-routing-hardening). CGEG produces to it; the hub is unaware of it and holds no ACL.
+#
 # The back-office channels (mmx.order.executed, mmx.oncall.rate.handoff) auto-create on the
 # dev Redpanda container; this script does not re-create them. The cross-org channel is
 # provisioned explicitly because it is a named, org-scoped, inter-deployment surface with an
@@ -27,6 +30,10 @@ BROKER_ARGS="--brokers ${BOOTSTRAP}"
 HUB_TOPIC="mmx.routed-order-outcome.LODH"
 HUB_PRINCIPAL="${HUB_PRINCIPAL:-User:LODH}"
 CGED_PRINCIPAL="${CGED_PRINCIPAL:-User:CGED}"
+
+# Consumer-owned dead-letter topic: mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}.
+# Same name as mmx.cross-org.dead-letter-topic in application-cgeg.yml.
+DLQ_TOPIC="mmx.routed-order-outcome.LODH.dlq.CGEG"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -64,6 +71,22 @@ rpk ${BROKER_ARGS} acl create \
   --topic "${HUB_TOPIC}" \
   --group "${CGED_PRINCIPAL}-consumer-group" \
   2>/dev/null || warn "ACL grant for ${CGED_PRINCIPAL} skipped (authorizer not enabled in dev-container mode)."
+
+# Quarantined records await manual reconciliation (nothing replays them), so keep them: no time or
+# size retention, and no compaction (the key is not unique per record).
+log "Provisioning topic ${DLQ_TOPIC} (CGEG-owned leg-B dead-letter topic)..."
+rpk ${BROKER_ARGS} topic create "${DLQ_TOPIC}" --replicas 1 --partitions 1 \
+  -c cleanup.policy=delete \
+  -c retention.ms=-1 || warn "Topic ${DLQ_TOPIC} already exists or could not be created (continuing for ACL step)."
+
+# CGEG is the sole producer; there is deliberately NO ACL for the hub principal on this topic.
+log "Granting CGEG produce ACL on ${DLQ_TOPIC} (${CGED_PRINCIPAL}: write+describe)..."
+rpk ${BROKER_ARGS} acl create \
+  --allow-principal "${CGED_PRINCIPAL}" \
+  --operation write \
+  --operation describe \
+  --topic "${DLQ_TOPIC}" \
+  2>/dev/null || warn "ACL grant for ${CGED_PRINCIPAL} on ${DLQ_TOPIC} skipped (authorizer not enabled in dev-container mode)."
 
 log "Cross-org topic + ACL provisioning complete."
 log "Reminder: register the RoutingOutcomeV1 schema subject with ./scripts/register-schemas.sh"

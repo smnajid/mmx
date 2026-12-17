@@ -6,7 +6,7 @@ Re-baselined on 2026-12-16 against main 53470e8. **Already in place, no task:**
 - The client-side lookup by `(originatingLegalEntityCode, routingId)`: `OrderRepository.findRoutedClientOrderByRoutingId` plus the LegalEntity check in `ApplyRemoteOrderOutcomeService.loadClient`.
 - The local throw-and-rollback regression is already covered by `RoutedOrderOutcomePropagationServiceTest` and `TransactionalOrderLifecyclePropagationFailureIntegrationTest`.
 
-Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposal *Non-goals / follow-ups*): the routing-key accounted callback, re-sending leg A, a UI label for `rejectionOrigin`.
+Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposal *Non-goals / follow-ups*): the routing-key accounted callback, re-sending leg A (fixed next as its own bug fix), a UI label for `rejectionOrigin`, operational gauges and actuator `metrics` exposure.
 
 ## 1. Contracts (contract-first; before any adapter, controller or frontend task)
 
@@ -107,41 +107,38 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
 ## 6. adapter-out-messaging: leg-B failure classification and dead-letter recoverer (red-first, no broker)
 
-- [ ] 6.1 [backend] Write failing cases in `RoutingOutcomeConsumerTest`:
+- [x] 6.1 [backend] Write failing cases in `RoutingOutcomeConsumerTest`:
   - malformed JSON, a missing required field, or an unknown `outcomeType` throws `MalformedRoutingOutcomeException` (today `IllegalStateException`);
   - a non-matching `originatingLegalEntityCode` is still skipped.
 
   `cd backend && mvn test -pl mmx-adapter-out-messaging -Dtest=RoutingOutcomeConsumerTest`
-- [ ] 6.2 [backend] Add `MalformedRoutingOutcomeException` and throw it from `RoutingOutcomeV1Consumer`'s decode path until green.
-- [ ] 6.3 [backend] Write a failing `RoutingOutcomeFailureClassifierTest` (`fast`). The classifier walks the cause chain (e.g. through a `ListenerExecutionFailedException` wrapper), and the handler factory's back-off is checked per class:
+- [x] 6.2 [backend] Add `MalformedRoutingOutcomeException` and throw it from `RoutingOutcomeV1Consumer`'s decode path until green.
+- [x] 6.3 [backend] Write a failing `RoutingOutcomeFailureClassifierTest` (`fast`). The classifier walks the cause chain (e.g. through a `ListenerExecutionFailedException` wrapper), and the handler factory's back-off is checked per class:
   - `RoutedOrderPairIntegrityException` → `PAIR_INTEGRITY`, fixed 1 s back-off, recovered after `consumer-max-attempts` (default 3);
   - `MalformedRoutingOutcomeException` → `MALFORMED_PAYLOAD`, recovered on the first failure with no retry;
   - any other exception (e.g. `DataAccessResourceFailureException`) → exponential back-off from 1 s with multiplier 2, capped at 30 s, which never returns `STOP` and is never recovered.
 
   `cd backend && mvn test -pl mmx-adapter-out-messaging -Dtest=RoutingOutcomeFailureClassifierTest`
-- [ ] 6.4 [backend] Implement `RoutingOutcomeFailureClassifier` and the `DefaultErrorHandler` factory (one back-off function per class) in `mmx-adapter-out-messaging` until green.
-- [ ] 6.5 [backend] Write a failing `RoutingOutcomeDeadLetterRecovererTest` (`fast`, mocked `KafkaOperations`, `SimpleMeterRegistry`). Given a failed `ConsumerRecord` and its exception, the recoverer:
+- [x] 6.4 [backend] Implement `RoutingOutcomeFailureClassifier` and the `DefaultErrorHandler` factory (one back-off function per class) in `mmx-adapter-out-messaging` until green.
+- [x] 6.5 [backend] Write a failing `RoutingOutcomeDeadLetterRecovererTest` (`fast`, mocked `KafkaOperations`, captured log appender). Given a failed `ConsumerRecord` and its exception, the recoverer:
   - publishes to the configured topic (e.g. `mmx.routed-order-outcome.LODH.dlq.CGEG`), with the partition chosen by the key rather than copied from the source;
   - keeps the original key and value bytes;
   - adds the diagnostic headers declared in 1.2;
-  - logs at ERROR with the source coordinates;
-  - increments `mmx.routing.outcome.dead.lettered{failureClass}`.
-
-  Both `failureClass` tags read 0 right after construction.
+  - logs exactly one ERROR line per dead-lettered record, with the failure class, source topic, partition and offset, and attempt count, and never the payload.
 
   `cd backend && mvn test -pl mmx-adapter-out-messaging -Dtest=RoutingOutcomeDeadLetterRecovererTest`
-- [ ] 6.6 [backend] Implement the dead-letter recoverer (`DeadLetterPublishingRecoverer` with a destination resolver and a headers function) and its counter until green. Add `io.micrometer:micrometer-core` (Boot-managed version) to `mmx-adapter-out-messaging/pom.xml`.
+- [x] 6.6 [backend] Implement the dead-letter recoverer (`DeadLetterPublishingRecoverer` with a destination resolver and a headers function, plus the ERROR line) until green. No new dependency.
 
 ## 7. adapter-out-messaging + bootstrap: the routing-outcome relay never gives up (red-first)
 
-- [ ] 7.1 [backend] Write failing cases in `RoutingOutcomeRelayWorkerTest` (`fast`, fixed `java.time.Clock`):
+- [x] 7.1 [backend] Write failing cases in `RoutingOutcomeRelayWorkerTest` (`fast`, fixed `java.time.Clock`):
   - flip `publish_failure_at_max_attempts_marks_row_failed` into `publish_failure_never_marks_row_failed`: after many more failures than the old limit of 5, the row is `PENDING`, attempts are incremented, and `last_attempt_at` equals the clock's now;
   - a row whose backoff has not elapsed is not published, and no later `PENDING` row is published in that batch;
   - after the backoff elapses, the row is published;
   - the delay is `initial × 2^(attempts−1)`, capped at the maximum.
 
   `cd backend && mvn test -pl mmx-adapter-out-messaging -Dtest=RoutingOutcomeRelayWorkerTest`
-- [ ] 7.2 [backend] Change `RoutingOutcomeRelayWorker` until green:
+- [x] 7.2 [backend] Change `RoutingOutcomeRelayWorker` until green:
   - inject `java.time.Clock` (the existing bootstrap `systemUTCClock` bean);
   - replace `max-publish-attempts` with `mmx.routing-outcome.outbox.initial-backoff-ms` (1000) and `max-backoff-ms` (60000);
   - end the batch when the oldest `PENDING` row is not yet due;
@@ -149,82 +146,51 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
   Update the `mmx.routing-outcome.outbox` block in `mmx-bootstrap/src/main/resources/application.yml` to match. Leave the back-office and on-call relays unchanged.
 
-## 8. adapter-out-messaging + adapter-out-persistence: gauges (red-first)
+## 8. bootstrap: leg-B wiring, dead-letter e2e, topic provisioning
 
-- [ ] 8.1 [backend] Write a failing `RoutingOutcomeOutboxAgeGaugeTest` (`fast`, mocked `SpringDataRoutingOutcomeOutboxRepository`, fixed `Clock`, `SimpleMeterRegistry`). `mmx.routing.outcome.outbox.oldest.unpublished.age` reads:
-  - the age of the oldest `PENDING` or `FAILED` row;
-  - zero when there is none;
-  - and ignores `PUBLISHED` rows.
-
-  `cd backend && mvn test -pl mmx-adapter-out-messaging -Dtest=RoutingOutcomeOutboxAgeGaugeTest`
-- [ ] 8.2 [backend] Implement `RoutingOutcomeOutboxAgeGauge` (a Micrometer `MeterBinder`) and `SpringDataRoutingOutcomeOutboxRepository.findFirstByStatusInOrderByCreatedAtAsc` until green.
-- [ ] 8.3 [backend] Write a failing `RemoteClientOrderGaugesTest` (`mmx-adapter-out-persistence`, `integration`, H2 + Flyway like `JpaOrderRepositoryTest`, fixed `Clock`, `SimpleMeterRegistry`). Seed client-side orders of the configured own LegalEntities in `RECEIVED`, `ROUTED` and `EXECUTED`, then check:
-  - `mmx.routed.client.orders{status}` counts only `RECEIVED` and `ROUTED`;
-  - `mmx.routed.client.orders.oldest.age{status}` is `now − min(updated_at)` per status;
-  - with no orders, both read zero.
-
-  `cd backend && mvn test -pl mmx-adapter-out-persistence -am -Dtest=RemoteClientOrderGaugesTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 8.4 [backend] Implement `RemoteClientOrderGauges` (a `MeterBinder`) with its own aggregate Spring Data query inside `mmx-adapter-out-persistence` until green. Do not add a method to the `OrderRepository` port (deepening candidate #8). Add `io.micrometer:micrometer-core` to `mmx-adapter-out-persistence/pom.xml`.
-
-## 9. bootstrap: wiring per role, actuator `metrics`, dead-letter e2e, topic provisioning
-
-- [ ] 9.1 [backend] Write a failing case in `CrossOrgHubDeploymentIntegrationTest` (`integration`): `GET /actuator/metrics/mmx.routing.outcome.outbox.oldest.unpublished.age` returns `200`. `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=CrossOrgHubDeploymentIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 9.2 [backend] Write a failing case in `CrossOrgClientDeploymentIntegrationTest` (`integration`, client role): `GET /actuator/metrics/` returns `200` for:
-  - `mmx.routed.client.orders?tag=status:RECEIVED`;
-  - `mmx.routed.client.orders.oldest.age?tag=status:ROUTED`;
-  - `mmx.routing.outcome.dead.lettered?tag=failureClass:PAIR_INTEGRITY`.
-
-  The test keeps `mmx.cross-org.consumer-enabled=false`, so no Kafka client metric is expected here (see 9.3).
-
-  `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=CrossOrgClientDeploymentIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 9.3 [backend] Write a failing `RoutingOutcomeDeadLetterE2ETest` (`mmx-bootstrap`, `e2e`, client-role context with Testcontainers Kafka and Postgres). Do not activate `rest-test`, and disable the outbox relays (CLAUDE.md gotcha). Cases:
+- [x] 8.1 [backend] Write a failing `RoutingOutcomeDeadLetterE2ETest` (`mmx-bootstrap`, `e2e`, client-role context with Testcontainers Kafka and Postgres). Do not activate `rest-test`, and disable the outbox relays (CLAUDE.md gotcha). Cases:
   - an `EXECUTED` outcome for an unknown `routingId` lands on `mmx.routed-order-outcome.LODH.dlq.CGEG` after 3 attempts, with failure class `PAIR_INTEGRITY` and the diagnostic headers;
   - an undecodable value lands there after 1 attempt with `MALFORMED_PAYLOAD`;
-  - a later valid `ACCEPTED` for a seeded `RECEIVED` client-side order is applied, so the consumer advanced;
-  - the dead-lettered counter reads 1 per class;
-  - the Kafka consumer client metric `kafka.consumer.fetch.manager.records.lag.max` is registered for the routed-order-outcome listener, so the dedicated factory kept Spring Boot's Kafka metrics binding.
+  - a later valid `ACCEPTED` for a seeded `RECEIVED` client-side order is applied, so the consumer advanced.
 
   `cd backend && mvn test -pl mmx-bootstrap -am -Dgroups=e2e -Dtest=RoutingOutcomeDeadLetterE2ETest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 9.4 [backend] Wire in `CrossOrgRoutingModuleConfiguration` until 9.1–9.3 are green.
-  - **Client role:**
-    - a dedicated listener container factory for `RoutingOutcomeKafkaListener` (`containerFactory`), built on Spring Boot's auto-configured `ConsumerFactory` so the Kafka client metrics stay bound, using the 6.4 handler and the 6.6 recoverer;
-    - the `RemoteClientOrderGauges` bean over `own-legal-entity-codes`;
-    - new `CrossOrgRoutingProperties` entries `mmx.cross-org.consumer-max-attempts` (default 3) and `mmx.cross-org.dead-letter-topic`, set in `application-cgeg.yml` (`mmx.routed-order-outcome.LODH.dlq.CGEG`) and kept separate from the leg-A `mmx.cross-org.retry.*` block.
-  - **Hub role:** the `RoutingOutcomeOutboxAgeGauge` bean.
-  - **Both roles:** set `management.endpoints.web.exposure.include` to `health,info,metrics` in `application.yml`.
-- [ ] 9.5 [backend] Provision `mmx.routed-order-outcome.LODH.dlq.CGEG` in `scripts/provision-topics.sh`: consumer-owned, with a CGEG produce + describe ACL and no LODH ACL. Verify by running the script against the dev stack and checking the topic with `rpk topic describe`.
+- [x] 8.2 [backend] Wire the client role in `CrossOrgRoutingModuleConfiguration` until 8.1 is green:
+  - add a dedicated listener container factory for `RoutingOutcomeKafkaListener` (`containerFactory`), built on Spring Boot's auto-configured `ConsumerFactory` and using the 6.4 handler and the 6.6 recoverer;
+  - add `CrossOrgRoutingProperties` entries `mmx.cross-org.consumer-max-attempts` (default 3) and `mmx.cross-org.dead-letter-topic`;
+  - set them in `application-cgeg.yml` (`mmx.routed-order-outcome.LODH.dlq.CGEG`), separate from the leg-A `mmx.cross-org.retry.*` block.
 
-## 10. Docs (ADR, CONTEXT, Serena memory)
+  No actuator or metrics change.
+- [ ] 8.3 [backend] Provision `mmx.routed-order-outcome.LODH.dlq.CGEG` in `scripts/provision-topics.sh`. It is consumer-owned, with a CGEG produce + describe ACL and no LODH ACL. Verify by running the script against the dev stack and checking the topic with `rpk topic describe`.
 
-- [ ] 10.1 [docs] Extend the existing *Cross-org relaxation* section of `docs/adr/0002-routed-order-is-two-linked-records.md`; do not rewrite it. Add:
-  - **Consumer:** a broken pair (missing client, foreign LegalEntity, impossible terminal) gets bounded retry, then a dead-letter to the consumer-owned topic and the counter. A malformed record is dead-lettered at once, and a transient failure is retried and never skipped.
+## 9. Docs (ADR, CONTEXT, Serena memory)
+
+- [ ] 9.1 [docs] Extend the existing *Cross-org relaxation* section of `docs/adr/0002-routed-order-is-two-linked-records.md`; do not rewrite it. Add:
+  - **Consumer:** a broken pair (missing client, foreign LegalEntity, impossible terminal) gets bounded retry, then a dead-letter to the consumer-owned topic with one ERROR log line. A malformed record is dead-lettered at once. A transient failure is retried and never skipped.
   - **Hub relay:** it retries until published, in creation order. Rows left `FAILED` by the old relay are re-queued manually.
-  - **Signals:** they replace "a stuck outbox row triggers an ops alert", and alerting is platform-owned.
+  - **Detection:** "a stuck outbox row triggers an ops alert" now relies on the relay's WARN per failed publish. Alerting on it is platform-owned.
 
   Verify with `scripts/check-doc-refs.sh`.
-- [ ] 10.2 [docs] Update `CONTEXT.md`, then run `scripts/check-doc-refs.sh`:
+- [ ] 9.2 [docs] Update `CONTEXT.md`, then run `scripts/check-doc-refs.sh`:
   - under *Cancelled / Rejected*, say the rejection origin is persisted and readable on order summary and detail;
   - add the leg-B dead-letter quarantine (consumer-owned `mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}`) to the routing terms;
   - fix *RoutingOutcomeV1*: it is published to `mmx.routed-order-outcome.{hubOrgCode}`, and `mmx.cross-org.outcome-topic` is the property name.
 
   Respect the `_Avoid_` terms.
-- [ ] 10.3 [docs] Update the Serena memory `.serena/memories/backend/core.md`, then verify with `scripts/check-doc-refs.sh`. Record:
-  - the leg-B listener's own container factory, failure classes and dead-letter topic;
+- [ ] 9.3 [docs] Update the Serena memory `.serena/memories/backend/core.md`, then verify with `scripts/check-doc-refs.sh`. Record:
+  - the leg-B listener's own container factory, its failure classes and the dead-letter topic;
   - that without that factory, Spring Kafka's default skips after 10 zero-delay attempts;
   - that the routing-outcome relay has no `FAILED` state;
-  - the meter names;
   - that new Flyway migrations must be copied to the persistence test migrations.
 
-## 11. Final verification (single gate)
+## 10. Final verification (single gate)
 
-- [ ] 11.1 Run full `cd backend && mvn test` — all modules green
-- [ ] 11.2 Check spec–code parity and finish:
+- [ ] 10.1 Run full `cd backend && mvn test` — all modules green
+- [ ] 10.2 Check spec–code parity and finish:
   - `openspec validate cross-org-routing-hardening --strict` passes;
   - parity is confirmed for:
     - the rejection origin at every reject site, persisted and returned by the 002 summary and detail;
-    - consumer failure classes with no silent skip;
+    - consumer failure classes with no silent skip, and the dead-letter ERROR line;
     - the relay never marking `FAILED`;
-    - the three meter families;
     - contracts 007 and 002 matching the code and `npm run verify:contracts`;
     - the docs;
     - no local-routing regression.

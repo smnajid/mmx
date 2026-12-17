@@ -35,6 +35,11 @@ mmx:
     outcome-topic: mmx.routed-order-outcome.LODH
     consumer-enabled: true
     consumer-group: mmx-cgeg-routed-outcome
+    # Leg-B failures never skip an outcome: a broken pair is retried consumer-max-attempts times, then
+    # dead-lettered to this CGEG-owned topic; a malformed record is dead-lettered at once; transient
+    # failures retry forever with capped backoff. (Separate from the leg-A retry block below.)
+    consumer-max-attempts: 3
+    dead-letter-topic: mmx.routed-order-outcome.LODH.dlq.CGEG
     # Gateway retry / circuit-breaker policy (silence is never terminal — failures keep the
     # client-side order in Received and surface as ops signals, not state transitions).
     retry:
