@@ -31,9 +31,10 @@ import java.util.Optional;
  * needs the grant to exist (in any state). Every operation needs the hub institution's counterparty account for
  * the OrderType. On success creates the hub-side order in {@code RECEIVED}, storing the client counterparty
  * account snapshot read-only, and commits a leg-B {@code ACCEPTED} outbox row in the same transaction; on a
- * validation failure rejects, creating no order and emitting no event. Cross-boundary idempotency: a leg-A retry that
- * collides with the partial unique index is caught and resolved to the already-persisted hub-side
- * order.
+ * validation failure rejects, creating no order and emitting no event. Cross-boundary idempotency: a leg-A retry is
+ * answered from a read of the already-persisted hub-side order; one that races past that read and collides with the
+ * partial unique index is resolved the same way (the caller's transaction is then rollback-only, so the response is
+ * not delivered and the client retries into the read).
  *
  * <p>Spec: {@code order-routing} — remote routed order intake at the hub.
  */
@@ -72,6 +73,15 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
 
         if (!membershipPort.isRemoteTradingClientOfThisHub(provenOriginatingLegalEntityCode)) {
             throw new CrossOrgMembershipException(provenOriginatingLegalEntityCode);
+        }
+
+        // A retry of an already-accepted order is answered from a read, before any validation: provoking the
+        // unique-index collision would mark the caller's transaction rollback-only (and a later grant change
+        // must not turn an order the hub already holds into a rejection).
+        if (orderRepository
+                .findHubOrderByOriginatingAndRoutingId(provenOriginatingLegalEntityCode, request.routingId())
+                .isPresent()) {
+            return new RemoteRoutingResponse.Accept(clock.now());
         }
 
         // Only this hub's own native institutions can be traded on leg A (never another LegalEntity's row).

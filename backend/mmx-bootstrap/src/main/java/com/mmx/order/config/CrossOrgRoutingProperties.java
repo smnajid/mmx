@@ -1,6 +1,7 @@
 package com.mmx.order.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.util.Map;
 import java.util.Set;
@@ -23,6 +24,10 @@ import java.util.Set;
  *       filters {@code originatingLegalEntityCode ∈ own-legal-entity-codes} (client-side)</li>
  *   <li>{@code outcome-topic} — the hub-owned, org-suffixed leg-B topic to consume
  *       (e.g. {@code mmx.routed-order-outcome.LODH}); client-side</li>
+ *   <li>{@code consumer-max-attempts} — attempts (default 3) a leg-B record that breaks its routed pair
+ *       gets before it is dead-lettered; client-side. Not the leg-A {@code retry.*} block.</li>
+ *   <li>{@code dead-letter-topic} — the consumer-owned leg-B dead-letter topic
+ *       (e.g. {@code mmx.routed-order-outcome.LODH.dlq.CGEG}); required when the consumer is enabled</li>
  * </ul>
  */
 @ConfigurationProperties(prefix = "mmx.cross-org")
@@ -35,7 +40,9 @@ public record CrossOrgRoutingProperties(
         Retry retry,
         boolean referenceDataRemote,
         Set<String> ownLegalEntityCodes,
-        String outcomeTopic) {
+        String outcomeTopic,
+        @DefaultValue("3") int consumerMaxAttempts,
+        String deadLetterTopic) {
 
     public record Endpoint(String baseUrl, String credentialKey) {}
 

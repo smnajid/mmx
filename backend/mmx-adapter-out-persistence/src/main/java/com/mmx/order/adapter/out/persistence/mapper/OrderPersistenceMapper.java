@@ -16,6 +16,7 @@ import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.PortfolioNumber;
+import com.mmx.order.domain.model.RejectionOrigin;
 import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
 import com.mmx.order.domain.model.TraderId;
@@ -45,6 +46,7 @@ public class OrderPersistenceMapper {
         e.setCreatedAt(order.getCreatedAt());
         e.setUpdatedAt(order.getUpdatedAt());
         e.setRejectionReason(order.getRejectionReason());
+        e.setRejectionOrigin(order.getRejectionOrigin() != null ? order.getRejectionOrigin().name() : null);
         e.setHandoffStatus(order.getHandoffStatus() != null ? order.getHandoffStatus().name() : null);
         if (order.getRoutingId() != null) {
             e.setRoutingId(order.getRoutingId().value());
@@ -114,7 +116,7 @@ public class OrderPersistenceMapper {
                 buildAssignment(e),
                 buildExecutionDetails(e),
                 e.getRejectionReason(),
-                null,
+                e.getRejectionOrigin() != null ? RejectionOrigin.valueOf(e.getRejectionOrigin()) : null,
                 handoff,
                 routingId,
                 originatingLegalEntity,

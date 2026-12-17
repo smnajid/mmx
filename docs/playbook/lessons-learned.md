@@ -7,6 +7,20 @@ into the practice files and keep the story here.
 
 ---
 
+### 2026-12-17: A framework default contradicted the design assumption
+
+- **What happened.** The transport change assumed a broken leg-B record "stalls the consumer
+  indefinitely". Spring Kafka's default error handler does 10 zero-delay attempts, then logs
+  and skips, so outcomes were silently lost. Separately, the hub accept path worked only
+  because the client retried after an HTTP 500 (the outbox write ran outside a transaction).
+  Both escaped because no test exercised the real framework wiring under failure. Both were
+  found by re-reading the old spec against the code and by proof on a running stack.
+- **Fix.** A dedicated consumer error handler with classified failures and a dead-letter topic,
+  a transactional wrapper on the hub accept, and tests against the real wiring.
+- **Rule.** When a design relies on what a framework does on failure, write a test against the
+  real wiring that fails if the framework default applies. Read the running app's logs during
+  proof, not only the assertions.
+
 ### 2026-12-15: AI delivery added a lot and removed little
 
 - **What happened.** Since September the repo gained about 37,000 lines and lost about 3,800. The

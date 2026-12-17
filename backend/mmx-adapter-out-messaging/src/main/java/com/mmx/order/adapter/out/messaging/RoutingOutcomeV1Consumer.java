@@ -45,13 +45,27 @@ public class RoutingOutcomeV1Consumer {
     }
 
     public void onRoutingOutcome(String payload) {
-        Objects.requireNonNull(payload, "payload must not be null");
+        if (payload == null) {
+            throw new MalformedRoutingOutcomeException("RoutingOutcomeV1 record has no value");
+        }
         JsonNode node = parse(payload);
         String originatingLegalEntityCode = text(node, "originatingLegalEntityCode");
         if (!ownLegalEntityCodes.contains(originatingLegalEntityCode)) {
             return;
         }
-        applyRemoteOrderOutcomeUseCase.apply(decode(node));
+        RemoteOrderOutcome outcome = decodeOrMalformed(node);
+        applyRemoteOrderOutcomeUseCase.apply(outcome);
+    }
+
+    /** Anything that stops the payload from becoming an outcome is a payload defect, never transient. */
+    private RemoteOrderOutcome decodeOrMalformed(JsonNode node) {
+        try {
+            return decode(node);
+        } catch (MalformedRoutingOutcomeException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new MalformedRoutingOutcomeException("Undecodable RoutingOutcomeV1 payload: " + e.getMessage(), e);
+        }
     }
 
     private RemoteOrderOutcome decode(JsonNode node) {
@@ -66,7 +80,7 @@ public class RoutingOutcomeV1Consumer {
             case "CANCELLED" -> new RemoteOrderOutcome.Cancelled(originatingLe, routingId, occurredAt);
             case "REJECTED" -> new RemoteOrderOutcome.Rejected(
                     originatingLe, routingId, text(node, "reason"), parseInstant(node, "rejectedAt"));
-            default -> throw new IllegalStateException("Unknown RoutingOutcomeV1 outcomeType: " + outcomeType);
+            default -> throw new MalformedRoutingOutcomeException("Unknown RoutingOutcomeV1 outcomeType: " + outcomeType);
         };
     }
 
@@ -85,14 +99,14 @@ public class RoutingOutcomeV1Consumer {
         try {
             return JSON.readTree(payload);
         } catch (Exception e) {
-            throw new IllegalStateException("Failed to decode RoutingOutcomeV1 payload", e);
+            throw new MalformedRoutingOutcomeException("Failed to decode RoutingOutcomeV1 payload", e);
         }
     }
 
     private static String text(JsonNode node, String field) {
         JsonNode child = node.get(field);
         if (child == null || child.isNull()) {
-            throw new IllegalStateException("RoutingOutcomeV1 missing required field: " + field);
+            throw new MalformedRoutingOutcomeException("RoutingOutcomeV1 missing required field: " + field);
         }
         return child.asText();
     }

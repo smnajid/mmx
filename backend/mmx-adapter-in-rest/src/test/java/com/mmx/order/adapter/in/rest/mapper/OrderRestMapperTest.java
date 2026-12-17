@@ -71,6 +71,70 @@ class OrderRestMapperTest {
     }
 
     @Test
+    void toSummaryAndToDetails_carryRoutingFailureRejectionOrigin() {
+        MoneyMarketOrder order = receivedTerm();
+        order.rejectAsRoutingFailure("Hub unreachable", NOW);
+
+        assertThat(mapper.toSummary(order).getRejectionOrigin())
+                .isEqualTo(com.mmx.order.adapter.in.rest.generated.model.RejectionOrigin.ROUTING_FAILURE);
+        assertThat(mapper.toDetails(order).getRejectionOrigin())
+                .isEqualTo(com.mmx.order.adapter.in.rest.generated.model.RejectionOrigin.ROUTING_FAILURE);
+    }
+
+    @Test
+    void toSummaryAndToDetails_carryTraderRejectionOrigin() {
+        MoneyMarketOrder order = receivedTerm();
+        order.reject(new TraderId("trader-a"), "Declined", NOW);
+
+        assertThat(mapper.toSummary(order).getRejectionOrigin())
+                .isEqualTo(com.mmx.order.adapter.in.rest.generated.model.RejectionOrigin.TRADER);
+        assertThat(mapper.toDetails(order).getRejectionOrigin())
+                .isEqualTo(com.mmx.order.adapter.in.rest.generated.model.RejectionOrigin.TRADER);
+    }
+
+    @Test
+    void toSummaryAndToDetails_leaveRejectionOriginNullWhenNotRejected() {
+        MoneyMarketOrder order = receivedTerm();
+
+        assertThat(mapper.toSummary(order).getRejectionOrigin()).isNull();
+        assertThat(mapper.toDetails(order).getRejectionOrigin()).isNull();
+    }
+
+    @Test
+    void toSummaryAndToDetails_leaveRejectionOriginNullForRejectedOrderWithUnknownOrigin() {
+        MoneyMarketOrder historical = MoneyMarketOrder.reconstitute(
+                UUID.randomUUID(),
+                new ExternalOrderReference("PM-HIST-1"),
+                new LegalEntityCode("LOC"),
+                OrderType.TERM,
+                OrderOperation.SUBSCRIPTION,
+                new PortfolioNumber("PF-001"),
+                "EUR",
+                new BigDecimal("1000000.00"),
+                TODAY.plusDays(3),
+                new BigDecimal("3.25000000"),
+                Tenor._3M,
+                null,
+                null,
+                "BNKCO",
+                "BankCo",
+                OrderStatus.REJECTED,
+                null,
+                null,
+                "pre-origin-tracking",
+                null,
+                null,
+                null,
+                null,
+                null,
+                NOW,
+                NOW);
+
+        assertThat(mapper.toSummary(historical).getRejectionOrigin()).isNull();
+        assertThat(mapper.toDetails(historical).getRejectionOrigin()).isNull();
+    }
+
+    @Test
     void toDetails_mapsExecutionBlockWithoutHandoffField() {
         MoneyMarketOrder order = executedWithHandoff();
 

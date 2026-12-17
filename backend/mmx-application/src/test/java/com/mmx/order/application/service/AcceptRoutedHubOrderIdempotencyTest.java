@@ -44,7 +44,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Cross-boundary idempotency for leg-A: a retry that races past the cheap pre-read collides with the
+ * Cross-boundary idempotency for leg-A: a plain retry is answered from a read of the persisted order; a retry that
+ * races past that pre-read collides with the
  * partial unique index {@code (originatingLegalEntityCode, routingId)}. The use case catches the
  * violation, resolves to the already-persisted hub-side order, and returns the same accept — the
  * {@code ACCEPTED} outbox row was committed in the original transaction, so it is not rescheduled.
@@ -127,7 +128,7 @@ class AcceptRoutedHubOrderIdempotencyTest {
         // The persistence adapter translates the DB unique-violation into this domain exception.
         when(orderRepository.save(any())).thenThrow(new DuplicateRoutedHubOrderException("collision"));
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
-                .thenReturn(Optional.of(existing));
+                .thenReturn(Optional.empty(), Optional.of(existing));
 
         RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
 
@@ -137,8 +138,25 @@ class AcceptRoutedHubOrderIdempotencyTest {
         // Trust-boundary containment (D5): collision resolves via the composite key
         // (originatingLegalEntityCode, routingId) — never routingId alone, so one client cannot
         // accidentally resolve to another client's order.
-        verify(orderRepository).findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID);
+        verify(orderRepository, org.mockito.Mockito.times(2))
+                .findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID);
         verify(orderRepository, never()).findHubOrderByRoutingId(any());
+    }
+
+    @Test
+    void legARetry_orderAlreadyPersisted_returnsAcceptWithoutSavingOrRescheduling() {
+        when(clock.now()).thenReturn(FIXED_NOW);
+        MoneyMarketOrder existing = org.mockito.Mockito.mock(MoneyMarketOrder.class);
+        when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
+                .thenReturn(Optional.of(existing));
+
+        RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
+
+        // A flush-time unique violation would mark the caller's transaction rollback-only, so a plain retry
+        // must be answered from a read, never by provoking the collision.
+        assertThat(response.isAccepted()).isTrue();
+        verify(orderRepository, never()).save(any());
+        verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
     }
 
     private static RemoteRoutingRequest termRequest() {

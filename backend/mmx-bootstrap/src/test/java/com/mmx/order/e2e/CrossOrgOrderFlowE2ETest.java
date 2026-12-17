@@ -109,6 +109,7 @@ class CrossOrgOrderFlowE2ETest {
                 "mmx.cross-org.remote-routing-gateway.credential-key=" + CREDENTIAL,
                 "mmx.cross-org.external-identity.base-url=http://localhost:" + identityStub.getAddress().getPort(),
                 "mmx.cross-org.outcome-topic=" + OUTCOME_TOPIC,
+                "mmx.cross-org.dead-letter-topic=" + OUTCOME_TOPIC + ".dlq.CGEG",
                 "mmx.cross-org.consumer-enabled=true",
                 "mmx.cross-org.consumer-group=e2e-cgeg-" + RUN,
                 "mmx.cross-org.retry.max-attempts=3",

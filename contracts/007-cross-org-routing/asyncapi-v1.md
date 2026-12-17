@@ -33,6 +33,36 @@ changes.
   on **both** channels with distinct payloads: `OrderExecutedV1` (booking facts) on
   `mmx.order.executed`, and `RoutingOutcomeV1` (client-side apply) here.
 
+## Channel: `mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}` (dead letter)
+
+- **Owner / publisher**: the **consuming client deployment** (e.g. CGEG), never the hub. Example:
+  `mmx.routed-order-outcome.LODH.dlq.CGEG` (hub `LODH`, consumer `CGEG`). Each client Organisation
+  gets its own topic, following "one owner per topic". The hub is unaware of it and holds **no ACL**.
+- **Operation**: `deadLetterRoutingOutcome` (`send`, consumer-owned).
+- **When**: a leg-B record the consumer cannot apply is quarantined, then the offset is committed.
+  - `PAIR_INTEGRITY` (missing client-side order, foreign LegalEntity, or a terminal the order cannot
+    take): after bounded retry (`mmx.cross-org.consumer-max-attempts`, default 3).
+  - `MALFORMED_PAYLOAD` (bad JSON, missing required field, unknown `outcomeType`): on the first
+    failure, no retry.
+  - Transient failures (e.g. a database outage) are never dead-lettered; the partition waits.
+- **Key and value**: the original record **verbatim**. The value is opaque and may be malformed, so it
+  is **not** registry-governed and `RoutingOutcomeV1` must not be assumed to apply.
+- **Headers** (UTF-8 strings; these are the contract; Spring Kafka's `kafka_dlt-*` headers may also be
+  present but are not part of it):
+
+  | Header | Value |
+  |--------|-------|
+  | `mmx-dlq-failure-class` | `PAIR_INTEGRITY` \| `MALFORMED_PAYLOAD` |
+  | `mmx-dlq-failure-reason` | human-readable reason |
+  | `mmx-dlq-source-topic` | topic the record came from |
+  | `mmx-dlq-source-partition` | source partition (decimal) |
+  | `mmx-dlq-source-offset` | source offset (decimal) |
+  | `mmx-dlq-attempts` | attempts made before dead-lettering (decimal) |
+  | `mmx-dlq-detected-at` | ISO-8601 instant of classification |
+
+- **No automatic replay.** Re-injection is an operator runbook step.
+- The `mmx.routed-order-outcome.{orgCode}` channel and `RoutingOutcomeV1` are unchanged.
+
 ## Message: `RoutingOutcomeV1`
 
 **Payload schema (canonical file)**: [schemas/RoutingOutcomeV1.json](./schemas/RoutingOutcomeV1.json)

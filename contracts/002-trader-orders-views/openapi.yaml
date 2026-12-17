@@ -1385,11 +1385,24 @@ components:
           type: string
           nullable: true
           description: Present when the order is rejected.
+        rejectionOrigin:
+          $ref: "#/components/schemas/RejectionOrigin"
+          nullable: true
+          description: |
+            Classifies a rejected order: `TRADER` = desk decision rejecting an existing order (including a
+            propagated hub-trader reject); `ROUTING_FAILURE` = the route itself failed (no hub-side order
+            lifecycle exists, or the route never completed). Set on rejected orders only; null when the order is
+            not rejected or was rejected before origin tracking.
 
     HandoffStatus:
       type: string
       enum: [PENDING, PUBLISHED, FAILED]
       description: Integration handoff state for executed-not-accounted rows (distinct from lifecycle OrderStatus).
+
+    RejectionOrigin:
+      type: string
+      enum: [TRADER, ROUTING_FAILURE]
+      description: Why an order was rejected (distinct from the free-text rejectionReason).
 
     MarkOrderAccountedRequest:
       type: object
@@ -1490,6 +1503,14 @@ components:
         rejectionReason:
           type: string
           nullable: true
+        rejectionOrigin:
+          $ref: "#/components/schemas/RejectionOrigin"
+          nullable: true
+          description: |
+            Classifies a rejected order: `TRADER` = desk decision rejecting an existing order (including a
+            propagated hub-trader reject); `ROUTING_FAILURE` = the route itself failed (no hub-side order
+            lifecycle exists, or the route never completed). Set on rejected orders only; null when the order is
+            not rejected or was rejected before origin tracking.
         createdAt:
           type: string
           format: date-time

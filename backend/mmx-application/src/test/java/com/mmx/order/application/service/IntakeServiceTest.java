@@ -28,6 +28,7 @@ import com.mmx.order.domain.model.Institution;
 import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.ManagedCurrency;
+import com.mmx.order.domain.model.RejectionOrigin;
 import com.mmx.order.domain.model.MoneyMarketOrder;
 import com.mmx.order.domain.model.NoticePeriod;
 import com.mmx.order.domain.model.OpenContractPosition;
@@ -497,6 +498,7 @@ class IntakeServiceTest {
         IntakeUseCase.Result result = subject.receive(sampleRoutedCommand());
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
+        assertSingleRoutingFailureReject();
         verify(orderRepository, times(1)).save(any(MoneyMarketOrder.class));
         verify(orderRepository, never()).findHubOrderByRoutingId(any());
     }
@@ -510,6 +512,7 @@ class IntakeServiceTest {
         IntakeUseCase.Result result = subject.receive(sampleRoutedCommand());
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
+        assertSingleRoutingFailureReject();
         verify(orderRepository, times(1)).save(any(MoneyMarketOrder.class));
     }
 
@@ -605,6 +608,7 @@ class IntakeServiceTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason()).contains("not onboarded"));
+        assertSingleRoutingFailureReject();
     }
 
     @Test
@@ -616,6 +620,7 @@ class IntakeServiceTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason()).contains("closed to new business"));
+        assertSingleRoutingFailureReject();
     }
 
     @Test
@@ -644,6 +649,7 @@ class IntakeServiceTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason()).contains("not enabled"));
+        assertSingleRoutingFailureReject();
     }
 
     @Test
@@ -684,6 +690,7 @@ class IntakeServiceTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason()).contains("Term counterparty account"));
+        assertSingleRoutingFailureReject();
     }
 
     @Test
@@ -696,6 +703,20 @@ class IntakeServiceTest {
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason())
                 .contains("Routing failure").contains("Term counterparty account"));
+        assertSingleRoutingFailureReject();
+        verify(orderRepository, never()).findHubOrderByRoutingId(any());
+    }
+
+    @Test
+    void routed_withoutTheHubNativeInstitution_isARoutingFailure_withNoHubOrder() {
+        when(institutionRepository.findByInstitutionCode("BNP")).thenReturn(Optional.empty());
+        when(orderRepository.findByLegalEntityAndExternalReference(eq(PAR), any())).thenReturn(Optional.empty());
+
+        IntakeUseCase.Result result = subject.receive(sampleRoutedCommand());
+
+        assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason()).contains("not found"));
+        assertSingleRoutingFailureReject();
         verify(orderRepository, never()).findHubOrderByRoutingId(any());
     }
 
@@ -708,6 +729,7 @@ class IntakeServiceTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrders()).singleElement().satisfies(o -> assertThat(o.getRejectionReason()).contains("closed to new business"));
+        assertSingleRoutingFailureReject();
     }
 
     @Test
@@ -721,6 +743,11 @@ class IntakeServiceTest {
                 savedOrders().stream().filter(MoneyMarketOrder::isHubSideRoutedLink).findFirst().orElseThrow();
         assertThat(hubOrder.getInstitutionCode()).isEqualTo("BNP");
         assertThat(hubOrder.getClientCounterpartyAccount()).isEqualTo("PAR-BNP-T");
+    }
+
+    private void assertSingleRoutingFailureReject() {
+        assertThat(savedOrders()).singleElement()
+                .satisfies(o -> assertThat(o.getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE));
     }
 
     private List<MoneyMarketOrder> savedOrders() {

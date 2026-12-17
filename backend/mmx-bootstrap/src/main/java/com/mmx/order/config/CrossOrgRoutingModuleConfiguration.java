@@ -11,6 +11,8 @@ import com.mmx.order.adapter.out.integration.RemoteReferenceDataContext;
 import com.mmx.order.adapter.out.integration.RemoteRoutingGatewayRestAdapter;
 import com.mmx.order.adapter.out.integration.RemoteTermRateRepository;
 import com.mmx.order.adapter.out.integration.ThreadSleeper;
+import com.mmx.order.adapter.out.messaging.RoutingOutcomeDeadLetterRecoverer;
+import com.mmx.order.adapter.out.messaging.RoutingOutcomeErrorHandlers;
 import com.mmx.order.adapter.out.messaging.RoutingOutcomeOutboxAdapter;
 import com.mmx.order.adapter.out.persistence.JpaCrossOrgMembershipAdapter;
 import com.mmx.order.application.port.in.AcceptRoutedHubOrderUseCase;
@@ -51,6 +53,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 
 /**
  * Wires all cross-org routing ports/adapters. Beans are conditionally registered based on
@@ -71,6 +76,9 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @EnableConfigurationProperties(CrossOrgRoutingProperties.class)
 public class CrossOrgRoutingModuleConfiguration {
+
+    /** Bean name of the leg-B listener's container factory; referenced by {@code RoutingOutcomeKafkaListener}. */
+    public static final String ROUTING_OUTCOME_LISTENER_CONTAINER_FACTORY = "routingOutcomeKafkaListenerContainerFactory";
 
     // ─── Hub-side beans (LODH) ──────────────────────────────────────────────
 
@@ -122,14 +130,14 @@ public class CrossOrgRoutingModuleConfiguration {
             OrderRepository orderRepository,
             RoutingOutcomeOutbox routingOutcomeOutbox,
             Clock clock) {
-        return new AcceptRoutedHubOrderService(
+        return new TransactionalAcceptRoutedHubOrderUseCase(new AcceptRoutedHubOrderService(
                 hubLegalEntityCode,
                 membershipPort,
                 delegatedGrantRepository,
                 institutionRepository,
                 orderRepository,
                 routingOutcomeOutbox,
-                clock);
+                clock));
     }
 
     @Bean
@@ -227,6 +235,33 @@ public class CrossOrgRoutingModuleConfiguration {
                 props.ownLegalEntityCodes() != null ? props.ownLegalEntityCodes() : java.util.Set.of();
         return new com.mmx.order.adapter.out.messaging.RoutingOutcomeV1Consumer(
                 applyRemoteOrderOutcomeUseCase, ownLes);
+    }
+
+    /**
+     * Listener container factory dedicated to the leg-B listener (selected by its {@code containerFactory}
+     * attribute, so the failure policy does not leak to other listeners). Built on Spring Boot's
+     * auto-configured {@code ConsumerFactory} so the Kafka client metrics binding is kept. Without its own
+     * error handler Spring Kafka's default would skip a failing record after 10 zero-delay attempts.
+     */
+    @Bean(name = ROUTING_OUTCOME_LISTENER_CONTAINER_FACTORY)
+    @ConditionalOnProperty(prefix = "mmx.cross-org", name = "consumer-enabled", havingValue = "true")
+    public ConcurrentKafkaListenerContainerFactory<Object, Object> routingOutcomeKafkaListenerContainerFactory(
+            ConsumerFactory<Object, Object> consumerFactory,
+            KafkaTemplate<String, String> kafkaTemplate,
+            CrossOrgRoutingProperties props,
+            java.time.Clock clock) {
+        if (props.deadLetterTopic() == null || props.deadLetterTopic().isBlank()) {
+            throw new IllegalStateException(
+                    "mmx.cross-org.dead-letter-topic must be set when mmx.cross-org.consumer-enabled=true, "
+                            + "e.g. mmx.routed-order-outcome.<hubOrgCode>.dlq.<consumerOrgCode>");
+        }
+        RoutingOutcomeDeadLetterRecoverer recoverer = new RoutingOutcomeDeadLetterRecoverer(
+                kafkaTemplate, props.deadLetterTopic(), props.consumerMaxAttempts(), clock);
+        ConcurrentKafkaListenerContainerFactory<Object, Object> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.setCommonErrorHandler(RoutingOutcomeErrorHandlers.create(recoverer, props.consumerMaxAttempts()));
+        return factory;
     }
 
     @Bean

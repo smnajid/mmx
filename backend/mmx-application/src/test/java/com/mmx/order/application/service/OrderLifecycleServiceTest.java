@@ -21,6 +21,7 @@ import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.PortfolioNumber;
+import com.mmx.order.domain.model.RejectionOrigin;
 import com.mmx.order.domain.model.RoutedHubOrderDraft;
 import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
@@ -141,6 +142,7 @@ class OrderLifecycleServiceTest {
 
         assertThat(result.getStatus()).isEqualTo(OrderStatus.REJECTED);
         assertThat(result.getRejectionReason()).isEqualTo("Insufficient liquidity");
+        assertThat(result.getRejectionOrigin()).isEqualTo(RejectionOrigin.TRADER);
         verify(auditLogger)
                 .log(
                         eq(received.getId()),
