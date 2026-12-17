@@ -29,8 +29,8 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
   `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=ContractSyncVerificationTest -Dsurefire.failIfNoSpecifiedTests=false`
 - [x] 1.4 [backend] Update `contracts/002-trader-orders-views/openapi.yaml` and `api-v1.md` until 1.3 is green:
   - add a `RejectionOrigin` schema (enum `TRADER`, `ROUTING_FAILURE`);
-  - add an optional, nullable `rejectionOrigin` to `OrderSummaryResponse` and `OrderDetailsResponse`, with omit-null serialization like `handoffStatus` (`x-field-extra-annotation` `NON_NULL`);
-  - in `api-v1.md`, add the field to the summary and detail JSON shapes and say when it is set: rejected orders only, absent for historical rejects.
+  - add a nullable `rejectionOrigin` to `OrderSummaryResponse` and `OrderDetailsResponse`, always present like `rejectionReason` (no `NON_NULL` annotation: the generator's getter-level `USE_DEFAULTS` would override it, see design D1);
+  - in `api-v1.md`, add the field to the summary and detail JSON shapes and say when it is set: rejected orders only, `null` otherwise and for historical rejects.
 
   All existing fields stay unchanged (additive, BACKWARD-compatible).
 - [x] 1.5 [backend] Codegen gate: `cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests` succeeds.
@@ -38,24 +38,24 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
 ## 2. adapter-out-persistence + bootstrap: nullable `rejection_origin` column (red-first)
 
-- [ ] 2.1 [backend] Write failing cases in `OrderPersistenceMapperTest` (`fast`):
+- [x] 2.1 [backend] Write failing cases in `OrderPersistenceMapperTest` (`fast`):
   - an order rejected with each `RejectionOrigin` maps to an `OrderEntity` carrying that origin, and back;
   - a `null` entity origin reconstitutes as `null`.
 
   `cd backend && mvn test -pl mmx-adapter-out-persistence -am -Dtest=OrderPersistenceMapperTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 2.2 [backend] Add the `rejectionOrigin` column mapping (enum as string) to `OrderEntity` and map it both ways in `OrderPersistenceMapper`, replacing the `null` passed to `reconstitute` since 7120c12, until green.
-- [ ] 2.3 [backend] Write a failing case in `JpaOrderRepositoryTest` (`integration`, H2 + Flyway):
+- [x] 2.2 [backend] Add the `rejectionOrigin` column mapping (enum as string) to `OrderEntity` and map it both ways in `OrderPersistenceMapper`, replacing the `null` passed to `reconstitute` since 7120c12, until green.
+- [x] 2.3 [backend] Write a failing case in `JpaOrderRepositoryTest` (`integration`, H2 + Flyway):
   - a `ROUTING_FAILURE`-rejected order and a `TRADER`-rejected order round-trip their origin;
   - a row whose `rejection_origin` is `NULL` reads back `null`.
 
   `cd backend && mvn test -pl mmx-adapter-out-persistence -am -Dtest=JpaOrderRepositoryTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 2.4 [backend] Add `V28__order_rejection_origin.sql` (next free version) until 2.3 is green.
+- [x] 2.4 [backend] Add `V28__order_rejection_origin.sql` (next free version) until 2.3 is green.
   - Content: nullable `rejection_origin VARCHAR(20)` with `CHECK (rejection_origin IN ('TRADER','ROUTING_FAILURE'))`, no backfill.
   - Put it in `backend/mmx-bootstrap/src/main/resources/db/migration/` and copy it verbatim to `backend/mmx-adapter-out-persistence/src/test/resources/db/migration/`.
 
 ## 3. application: `ROUTING_FAILURE` at every routing-failure site (red-first; fixes the current `TRADER` misclassification)
 
-- [ ] 3.1 [backend] Write failing cases in `IntakeServiceTest`: every local intake routing failure records `ROUTING_FAILURE`. Today each records `TRADER`, because `RoutedOrderIntake.rejectAtIntake` calls `MoneyMarketOrder.reject(new TraderId(AUDIT_ACTOR_SYSTEM), …)`. The failures are:
+- [x] 3.1 [backend] Write failing cases in `IntakeServiceTest`: every local intake routing failure records `ROUTING_FAILURE`. Today each records `TRADER`, because `RoutedOrderIntake.rejectAtIntake` calls `MoneyMarketOrder.reject(new TraderId(AUDIT_ACTOR_SYSTEM), …)`. The failures are:
   - institution not onboarded;
   - client-side `OrderAgainstInstitutionPolicy` refusal;
   - delegated-grant violation;
@@ -64,16 +64,16 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
   - hub native institution missing or refused.
 
   `cd backend && mvn test -pl mmx-application -Dtest=IntakeServiceTest`
-- [ ] 3.2 [backend] Route `RoutedOrderIntake.rejectAtIntake` through `MoneyMarketOrder.rejectAsRoutingFailure` until green.
-- [ ] 3.3 [backend] Write failing cases in `RemoteRoutedOrderIntakeTest`: each of the following records `ROUTING_FAILURE`:
+- [x] 3.2 [backend] Route `RoutedOrderIntake.rejectAtIntake` through `MoneyMarketOrder.rejectAsRoutingFailure` until green.
+- [x] 3.3 [backend] Write failing cases in `RemoteRoutedOrderIntakeTest`: each of the following records `ROUTING_FAILURE`:
   - institution not onboarded;
   - a client-side refusal (incl. client enablement);
   - an unresolved `ExternalIdentityGateway` account;
   - a leg-A `RemoteRoutingResponse.Reject`.
 
   `cd backend && mvn test -pl mmx-application -Dtest=RemoteRoutedOrderIntakeTest`
-- [ ] 3.4 [backend] Route `RemoteRoutedOrderIntake.rejectAtIntake` and its leg-A reject branch through `rejectAsRoutingFailure` until green.
-- [ ] 3.5 [backend] Lock `TRADER` at the trader-reject sites. These are characterization assertions, expected green on the first run; report them as "not seen red". Add them to:
+- [x] 3.4 [backend] Route `RemoteRoutedOrderIntake.rejectAtIntake` and its leg-A reject branch through `rejectAsRoutingFailure` until green.
+- [x] 3.5 [backend] Lock `TRADER` at the trader-reject sites. These are characterization assertions, expected green on the first run; report them as "not seen red". Add them to:
   - `OrderLifecycleServiceTest` (desk reject);
   - `RoutedOrderOutcomePropagationServiceTest` (local propagated reject);
   - `ApplyRemoteOrderOutcomeUseCaseTest` (leg-B `REJECTED`).
@@ -82,28 +82,28 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
 
 ## 4. application: every broken pair is a `RoutedOrderPairIntegrityException` (red-first)
 
-- [ ] 4.1 [backend] Write failing cases in `ApplyRemoteOrderOutcomeUseCaseTest`:
+- [x] 4.1 [backend] Write failing cases in `ApplyRemoteOrderOutcomeUseCaseTest`:
   - flip `executed_onCancelled_throwsMismatchedTerminal_doesNotSave` to expect `RoutedOrderPairIntegrityException` (today `InvalidStatusTransitionException`);
   - add `EXECUTED` on a `RECEIVED` client-side order → `RoutedOrderPairIntegrityException`, no save;
   - add `CANCELLED` on a `RECEIVED` order still applies and saves. This is a characterization case and is not seen red.
   - Keep the idempotent no-op cases unchanged.
 
   `cd backend && mvn test -pl mmx-application -Dtest=ApplyRemoteOrderOutcomeUseCaseTest`
-- [ ] 4.2 [backend] In `ApplyRemoteOrderOutcomeService`, translate the `InvalidStatusTransitionException` of a terminal apply into `RoutedOrderPairIntegrityException` (no save) until green.
+- [x] 4.2 [backend] In `ApplyRemoteOrderOutcomeService`, translate the `InvalidStatusTransitionException` of a terminal apply into `RoutedOrderPairIntegrityException` (no save) until green.
 
 ## 5. adapter-in-rest: `rejectionOrigin` on order summary and detail (red-first; needs 1.4, 2.x, 3.x)
 
-- [ ] 5.1 [backend] Write failing cases in `OrderRestMapperTest` (`fast`):
+- [x] 5.1 [backend] Write failing cases in `OrderRestMapperTest` (`fast`):
   - `toSummary` and `toDetails` carry `rejectionOrigin` for a `ROUTING_FAILURE`-rejected order and for a `TRADER`-rejected order;
   - both leave it `null` for a non-rejected order and for a rejected order whose origin is `null`.
 
   `cd backend && mvn test -pl mmx-adapter-in-rest -Dtest=OrderRestMapperTest`
-- [ ] 5.2 [backend] Write a failing case in `OrderRoutingIntakeIntegrationTest` (`integration`, hub deployment with a local TradingClient). After `missingHubCounterpartyAccount_isARoutingFailure_withNoHubSideOrder`:
+- [x] 5.2 [backend] Write a failing case in `OrderRoutingIntakeIntegrationTest` (`integration`, hub deployment with a local TradingClient). After `missingHubCounterpartyAccount_isARoutingFailure_withNoHubSideOrder`:
   - `GET /api/v1/orders/{orderId}` and `GET /api/v1/orders/client?orderType=TERM` return the client-side order with `rejectionOrigin = ROUTING_FAILURE`;
-  - a `ROUTED` order's JSON has no `rejectionOrigin` key.
+  - a `ROUTED` order's JSON carries `rejectionOrigin: null`.
 
   `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=OrderRoutingIntakeIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 5.3 [backend] Map `MoneyMarketOrder.getRejectionOrigin()` to the generated `RejectionOrigin` in `OrderRestMapper` (summary and detail) until 5.1 and 5.2 are green.
+- [x] 5.3 [backend] Map `MoneyMarketOrder.getRejectionOrigin()` to the generated `RejectionOrigin` in `OrderRestMapper` (summary and detail) until 5.1 and 5.2 are green.
 
 ## 6. adapter-out-messaging: leg-B failure classification and dead-letter recoverer (red-first, no broker)
 

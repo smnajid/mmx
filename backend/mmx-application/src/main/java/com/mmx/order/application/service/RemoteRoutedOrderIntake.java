@@ -21,7 +21,6 @@ import com.mmx.order.domain.model.MoneyMarketOrder;
 import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.PortfolioNumber;
 import com.mmx.order.domain.model.RoutingId;
-import com.mmx.order.domain.model.TraderId;
 import com.mmx.order.domain.model.TradingClientRole;
 import com.mmx.order.domain.policy.NewBusinessPolicy;
 import com.mmx.order.domain.policy.OrderAgainstInstitutionPolicy;
@@ -138,10 +137,7 @@ public final class RemoteRoutedOrderIntake {
         if (response.isAccepted()) {
             clientOrder.markRouted(routingId, clock.now());
         } else {
-            clientOrder.reject(
-                    new TraderId(IntakeService.AUDIT_ACTOR_SYSTEM),
-                    ((RemoteRoutingResponse.Reject) response).reason(),
-                    clock.now());
+            clientOrder.rejectAsRoutingFailure(((RemoteRoutingResponse.Reject) response).reason(), clock.now());
         }
 
         MoneyMarketOrder saved = orderRepository.save(clientOrder);
@@ -190,7 +186,7 @@ public final class RemoteRoutedOrderIntake {
     }
 
     private IntakeUseCase.Result rejectAtIntake(MoneyMarketOrder clientOrder, String reason) {
-        clientOrder.reject(new TraderId(IntakeService.AUDIT_ACTOR_SYSTEM), reason, clock.now());
+        clientOrder.rejectAsRoutingFailure(reason, clock.now());
         MoneyMarketOrder saved = orderRepository.save(clientOrder);
         return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
     }

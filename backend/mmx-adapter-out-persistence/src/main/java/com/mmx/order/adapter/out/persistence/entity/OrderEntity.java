@@ -83,6 +83,9 @@ public class OrderEntity {
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
 
+    @Column(name = "rejection_origin", length = 20)
+    private String rejectionOrigin;
+
     @Column(name = "handoff_status", length = 20)
     private String handoffStatus;
 
@@ -182,6 +185,9 @@ public class OrderEntity {
 
     public String getRejectionReason() { return rejectionReason; }
     public void setRejectionReason(String v) { this.rejectionReason = v; }
+
+    public String getRejectionOrigin() { return rejectionOrigin; }
+    public void setRejectionOrigin(String rejectionOrigin) { this.rejectionOrigin = rejectionOrigin; }
 
     public String getHandoffStatus() { return handoffStatus; }
     public void setHandoffStatus(String handoffStatus) { this.handoffStatus = handoffStatus; }

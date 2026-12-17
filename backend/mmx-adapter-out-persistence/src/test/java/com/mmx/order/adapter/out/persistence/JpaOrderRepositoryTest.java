@@ -256,6 +256,39 @@ class JpaOrderRepositoryTest {
         }
 
         @Test
+        void rejection_origin_roundtrips_for_routing_failure_and_trader_rejects() {
+            Instant now = Instant.parse("2026-05-01T12:00:00Z");
+
+            MoneyMarketOrder routingFailure = createTermOrder("REJ-ORIGIN-RF");
+            routingFailure.rejectAsRoutingFailure("no global account", now);
+            MoneyMarketOrder traderRejected = createTermOrder("REJ-ORIGIN-TR");
+            traderRejected.reject(new TraderId("trader-bob"), "desk said no", now);
+
+            MoneyMarketOrder savedRf = repository.save(routingFailure);
+            MoneyMarketOrder savedTr = repository.save(traderRejected);
+
+            assertThat(repository.findById(savedRf.getId()).orElseThrow().getRejectionOrigin())
+                    .isEqualTo(RejectionOrigin.ROUTING_FAILURE);
+            assertThat(repository.findById(savedTr.getId()).orElseThrow().getRejectionOrigin())
+                    .isEqualTo(RejectionOrigin.TRADER);
+        }
+
+        @Test
+        void row_with_null_rejection_origin_reads_back_null() {
+            Instant now = Instant.parse("2026-05-01T12:00:00Z");
+            MoneyMarketOrder historical = createTermOrder("REJ-ORIGIN-NULL");
+            historical.reject(new TraderId("trader-bob"), "pre-origin-tracking", now);
+            var entity = mapper.toEntity(historical);
+            entity.setRejectionOrigin(null);
+            springDataRepository.saveAndFlush(entity);
+
+            MoneyMarketOrder reloaded = repository.findById(historical.getId()).orElseThrow();
+
+            assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.REJECTED);
+            assertThat(reloaded.getRejectionOrigin()).isNull();
+        }
+
+        @Test
         void findByExternalOrderReference_returns_order() {
             repository.save(createTermOrder("EXTREF-001"));
 

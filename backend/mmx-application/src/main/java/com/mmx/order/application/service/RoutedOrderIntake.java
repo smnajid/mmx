@@ -20,7 +20,6 @@ import com.mmx.order.domain.model.MoneyMarketOrder;
 import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.RoutedHubOrderDraft;
 import com.mmx.order.domain.model.RoutingId;
-import com.mmx.order.domain.model.TraderId;
 import com.mmx.order.domain.model.TradingClientRole;
 import com.mmx.order.domain.policy.NewBusinessPolicy;
 import com.mmx.order.domain.policy.OrderAgainstInstitutionPolicy;
@@ -195,7 +194,7 @@ public final class RoutedOrderIntake {
     private IntakeUseCase.Result rejectAtIntake(
             ReceiveOrderCommand command, String institutionCode, String counterparty, String reason) {
         MoneyMarketOrder clientOrder = createClientOrder(command, institutionCode, counterparty);
-        clientOrder.reject(new TraderId(IntakeService.AUDIT_ACTOR_SYSTEM), reason, clock.now());
+        clientOrder.rejectAsRoutingFailure(reason, clock.now());
         MoneyMarketOrder saved = orderRepository.save(clientOrder);
         return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
     }

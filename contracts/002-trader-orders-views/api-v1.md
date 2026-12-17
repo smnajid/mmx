@@ -44,7 +44,7 @@ Error codes: `VALIDATION_ERROR`, `ORDER_NOT_FOUND`, `INVALID_STATUS_TRANSITION`,
   "assignedTraderId": "string | null",
   "executedRate": 3.55000000,
   "rejectionReason": "string | null",
-  "rejectionOrigin": "TRADER | ROUTING_FAILURE | omitted",
+  "rejectionOrigin": "TRADER | ROUTING_FAILURE | null",
   "createdAt": "2026-04-28T21:30:00Z"
 }
 ```
@@ -55,7 +55,7 @@ Error codes: `VALIDATION_ERROR`, `ORDER_NOT_FOUND`, `INVALID_STATUS_TRANSITION`,
 
 `handoffStatus` applies to **EXECUTED** rows on workspace executed-list endpoints (`GET .../term/executed`, `GET .../oncall/executed`). It reflects durable outbound **Kafka handoff** state (transactional outbox + relay), **not** `OrderStatus`: **`PENDING`** — outbox written, producer not yet acked; **`PUBLISHED`** — handoff message acked toward back-office, awaiting accounting; **`FAILED`** — retries exhausted (integration problem). The field is **omitted** when null or for non-EXECUTED summaries (omit-null).
 
-`rejectionOrigin` (additive, optional) classifies a **REJECTED** order, alongside `rejectionReason`: **`TRADER`** — a desk decision rejecting an existing order (including a hub-trader reject propagated to the client-side order); **`ROUTING_FAILURE`** — the route itself failed (no hub-side order lifecycle exists, or the route never completed). It is set on rejected orders only and is **omitted** (omit-null) when the order is not rejected and for historical rejects recorded before origin tracking. Present on both `OrderSummaryResponse` and `OrderDetailsResponse`.
+`rejectionOrigin` (additive, nullable) classifies a **REJECTED** order, alongside `rejectionReason`: **`TRADER`** — a desk decision rejecting an existing order (including a hub-trader reject propagated to the client-side order); **`ROUTING_FAILURE`** — the route itself failed (no hub-side order lifecycle exists, or the route never completed). It is set on rejected orders only. The key is always present and is **`null`** (not omitted) when the order is not rejected and for historical rejects recorded before origin tracking. Present on both `OrderSummaryResponse` and `OrderDetailsResponse`.
 
 `minimumRate` is `null` (or omitted in responses that omit-null) when Portfolio Management did not supply an execution-floor indication at intake. It is not mutable after reception.
 
@@ -89,7 +89,7 @@ Error codes: `VALIDATION_ERROR`, `ORDER_NOT_FOUND`, `INVALID_STATUS_TRANSITION`,
   "dealingReference": "string | null",
   "generatedContractNumber": "string | null",
   "rejectionReason": "string | null",
-  "rejectionOrigin": "TRADER | ROUTING_FAILURE | omitted",
+  "rejectionOrigin": "TRADER | ROUTING_FAILURE | null",
   "createdAt": "2026-04-28T21:30:00Z",
   "updatedAt": "2026-04-28T21:35:00Z"
 }

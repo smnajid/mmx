@@ -85,6 +85,41 @@ class OrderPersistenceMapperTest {
         assertThat(mapper.toDomain(entity).getNoticePeriod()).isEqualTo(NoticePeriod._24H);
     }
 
+    @Test
+    void traderRejected_roundTrip_preservesRejectionOriginTrader() {
+        MoneyMarketOrder source = receivedTerm("PM-REJ-T");
+        source.reject(new TraderId("trader-a"), "desk said no", NOW);
+
+        OrderEntity entity = mapper.toEntity(source);
+        assertThat(entity.getRejectionOrigin()).isEqualTo(RejectionOrigin.TRADER.name());
+
+        MoneyMarketOrder restored = mapper.toDomain(entity);
+        assertThat(restored.getStatus()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(restored.getRejectionOrigin()).isEqualTo(RejectionOrigin.TRADER);
+    }
+
+    @Test
+    void routingFailureRejected_roundTrip_preservesRejectionOriginRoutingFailure() {
+        MoneyMarketOrder source = receivedTerm("PM-REJ-R");
+        source.rejectAsRoutingFailure("no global account", NOW);
+
+        OrderEntity entity = mapper.toEntity(source);
+        assertThat(entity.getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE.name());
+
+        MoneyMarketOrder restored = mapper.toDomain(entity);
+        assertThat(restored.getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
+    }
+
+    @Test
+    void nullEntityRejectionOrigin_reconstitutesAsNull() {
+        MoneyMarketOrder source = receivedTerm("PM-REJ-H");
+        source.reject(new TraderId("trader-a"), "historical", NOW);
+        OrderEntity entity = mapper.toEntity(source);
+        entity.setRejectionOrigin(null);
+
+        assertThat(mapper.toDomain(entity).getRejectionOrigin()).isNull();
+    }
+
     private static MoneyMarketOrder receivedTerm(String extRef) {
         return MoneyMarketOrder.create(
                 new ExternalOrderReference(extRef),

@@ -4,6 +4,7 @@ import com.mmx.order.application.port.in.ApplyRemoteOrderOutcomeUseCase;
 import com.mmx.order.application.port.in.RemoteOrderOutcome;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.ReferenceGenerator;
+import com.mmx.order.domain.exception.InvalidStatusTransitionException;
 import com.mmx.order.domain.exception.RoutedOrderPairIntegrityException;
 import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.MoneyMarketOrder;
@@ -20,9 +21,8 @@ import java.util.Objects;
  * <p>Idempotent under at-least-once Kafka: a re-delivered outcome the order already reflects is a
  * no-op ack (the offset advances). {@code ACCEPTED} is a no-op once the order has left
  * {@code RECEIVED}; a terminal outcome is a no-op only when the order holds the <em>matching</em>
- * terminal — a mismatched terminal (or a terminal arriving before {@code ROUTED}) surfaces the
- * underlying {@code InvalidStatusTransitionException} as a poison-message guard, never a silent
- * overwrite.
+ * terminal — a mismatched terminal (or a terminal arriving before {@code ROUTED}) is a broken pair
+ * and surfaces as {@link RoutedOrderPairIntegrityException} (no save), never a silent overwrite.
  */
 public final class ApplyRemoteOrderOutcomeService implements ApplyRemoteOrderOutcomeUseCase {
 
@@ -64,8 +64,12 @@ public final class ApplyRemoteOrderOutcomeService implements ApplyRemoteOrderOut
                 client.getOrderOperation() == OrderOperation.SUBSCRIPTION
                         ? referenceGenerator.generateContractNumber()
                         : client.getSourceContractNumber();
-        client.propagateExecutionFromHub(
-                e.hubExecution(), client.getCounterparty(), clientContract, e.executedAt());
+        try {
+            client.propagateExecutionFromHub(
+                    e.hubExecution(), client.getCounterparty(), clientContract, e.executedAt());
+        } catch (InvalidStatusTransitionException ex) {
+            throw brokenPair(client, e, ex);
+        }
         orderRepository.save(client);
     }
 
@@ -73,7 +77,11 @@ public final class ApplyRemoteOrderOutcomeService implements ApplyRemoteOrderOut
         if (client.getStatus() == OrderStatus.CANCELLED) {
             return;
         }
-        client.propagateCancelFromHub(c.cancelledAt());
+        try {
+            client.propagateCancelFromHub(c.cancelledAt());
+        } catch (InvalidStatusTransitionException ex) {
+            throw brokenPair(client, c, ex);
+        }
         orderRepository.save(client);
     }
 
@@ -82,8 +90,22 @@ public final class ApplyRemoteOrderOutcomeService implements ApplyRemoteOrderOut
             return;
         }
         String reason = r.reason() != null && !r.reason().isBlank() ? r.reason() : "Rejected at hub";
-        client.propagateRejectFromHub(reason, r.rejectedAt());
+        try {
+            client.propagateRejectFromHub(reason, r.rejectedAt());
+        } catch (InvalidStatusTransitionException ex) {
+            throw brokenPair(client, r, ex);
+        }
         orderRepository.save(client);
+    }
+
+    private static RoutedOrderPairIntegrityException brokenPair(
+            MoneyMarketOrder client, RemoteOrderOutcome outcome, InvalidStatusTransitionException cause) {
+        RoutedOrderPairIntegrityException broken =
+                new RoutedOrderPairIntegrityException(
+                        "leg-B " + outcome.getClass().getSimpleName() + " cannot apply to client-side order in status "
+                                + client.getStatus() + " for routing id " + outcome.routingId());
+        broken.initCause(cause);
+        return broken;
     }
 
     private MoneyMarketOrder loadClient(RemoteOrderOutcome outcome) {

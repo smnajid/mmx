@@ -13,6 +13,7 @@ import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.PortfolioNumber;
+import com.mmx.order.domain.model.RejectionOrigin;
 import com.mmx.order.domain.model.RoutedHubOrderDraft;
 import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
@@ -128,6 +129,7 @@ class RoutedOrderOutcomePropagationServiceTest {
         verify(orderRepository).save(any(MoneyMarketOrder.class));
         assertThat(pair.client().getStatus()).isEqualTo(OrderStatus.REJECTED);
         assertThat(pair.client().getRejectionReason()).isEqualTo("No capacity");
+        assertThat(pair.client().getRejectionOrigin()).isEqualTo(RejectionOrigin.TRADER);
     }
 
     @Test

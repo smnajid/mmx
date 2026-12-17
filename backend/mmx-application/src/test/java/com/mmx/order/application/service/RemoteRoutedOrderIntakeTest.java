@@ -27,6 +27,7 @@ import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.OrganisationCode;
 import com.mmx.order.domain.model.PortfolioNumber;
+import com.mmx.order.domain.model.RejectionOrigin;
 import com.mmx.order.domain.model.Tenor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -146,6 +147,7 @@ class RemoteRoutedOrderIntakeTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(result.newlyCreated()).isTrue();
+        assertThat(savedOrder().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
         verify(remoteRoutingGateway, never()).route(any());
     }
 
@@ -160,6 +162,7 @@ class RemoteRoutedOrderIntakeTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(result.newlyCreated()).isTrue();
+        assertThat(savedOrder().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
     }
 
     @Test
@@ -248,6 +251,7 @@ class RemoteRoutedOrderIntakeTest {
     private void assertRejectedWithoutLegA(IntakeUseCase.Result result, String reason) {
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(savedOrder().getRejectionReason()).startsWith("Routing failure").contains(reason);
+        assertThat(savedOrder().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
         verify(remoteRoutingGateway, never()).route(any());
         verify(externalIdentityGateway, never()).resolveHubSidePortfolioNumber(any(), any(), any());
     }

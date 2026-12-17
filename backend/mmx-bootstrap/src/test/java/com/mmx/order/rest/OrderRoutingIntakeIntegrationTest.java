@@ -122,6 +122,44 @@ class OrderRoutingIntakeIntegrationTest extends SharedPostgresTestBase {
         assertThat(hubSideOrderCount()).isEqualTo(hubOrdersBefore);
     }
 
+    @Test
+    void routingFailureReject_exposesRejectionOrigin_onDetailAndClientList() throws Exception {
+        fixture.hubAccounts(null, "LOC-" + RestTestInstitutions.BANKCO_CODE + "-OC");
+        JsonNode rejected = intake(termJson("SUBSCRIPTION", "3M"));
+        assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
+        String rejectedId = rejected.path("orderId").asText();
+        fixture.asParClient();
+
+        HttpResponse<String> detail = fixture.get("/api/v1/orders/" + rejectedId);
+        assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
+        assertThat(objectMapper.readTree(detail.body()).path("rejectionOrigin").asText()).isEqualTo("ROUTING_FAILURE");
+
+        HttpResponse<String> list = fixture.get("/api/v1/orders/client?orderType=TERM");
+        assertThat(list.statusCode()).as(list.body()).isEqualTo(200);
+        JsonNode listed = null;
+        for (JsonNode n : objectMapper.readTree(list.body()).path("content")) {
+            if (rejectedId.equals(n.path("orderId").asText())) {
+                listed = n;
+            }
+        }
+        assertThat(listed).as("rejected order in client list").isNotNull();
+        assertThat(listed.path("rejectionOrigin").asText()).isEqualTo("ROUTING_FAILURE");
+    }
+
+    @Test
+    void routedOrder_carriesRejectionOriginKeyWithNullValue() throws Exception {
+        JsonNode routed = intake(termJson("SUBSCRIPTION", "3M"));
+        assertThat(routed.path("status").asText()).isEqualTo("ROUTED");
+        fixture.asParClient();
+
+        HttpResponse<String> detail = fixture.get("/api/v1/orders/" + routed.path("orderId").asText());
+
+        assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
+        JsonNode origin = objectMapper.readTree(detail.body()).get("rejectionOrigin");
+        assertThat(origin).as(detail.body()).isNotNull();
+        assertThat(origin.isNull()).as(detail.body()).isTrue();
+    }
+
     /** Routes and executes a PAR OnCall 24H Subscription; returns the client-side contract number. */
     private String executedOnCallSubscriptionContract() throws Exception {
         JsonNode subscribed = intake(onCallJson("SUBSCRIPTION", null));

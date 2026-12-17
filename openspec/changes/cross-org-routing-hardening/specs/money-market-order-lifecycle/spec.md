@@ -19,7 +19,7 @@ Every order that transitions to `REJECTED` SHALL carry a `RejectionOrigin` of `T
 
 The system SHALL NOT introduce any additional `RejectionOrigin` value; an unclassified reject is a defect, not a category. A Flyway migration SHALL add a nullable `rejection_origin` column. Pre-existing rejected rows SHALL remain `null` (read as "pre-origin-tracking") and SHALL NOT be back-filled to a default value. Every newly-rejected order SHALL persist a non-null `RejectionOrigin`, and the origin SHALL survive a reload of the order.
 
-The origin SHALL be readable as an optional `rejectionOrigin` (`TRADER` | `ROUTING_FAILURE`) on the order summary and on the order detail (`contracts/002-trader-orders-views`: `OrderSummaryResponse`, `OrderDetailsResponse`), alongside `rejectionReason`. It SHALL be omitted when `null`: for an order that is not rejected, and for a historical reject.
+The origin SHALL be readable as a nullable `rejectionOrigin` (`TRADER` | `ROUTING_FAILURE`) on the order summary and on the order detail (`contracts/002-trader-orders-views`: `OrderSummaryResponse`, `OrderDetailsResponse`), alongside `rejectionReason`. Like `rejectionReason`, the field SHALL always be present and SHALL be `null` for an order that is not rejected and for a historical reject.
 
 #### Scenario: Routing failure at local intake records ROUTING_FAILURE
 
@@ -59,4 +59,4 @@ The origin SHALL be readable as an optional `rejectionOrigin` (`TRADER` | `ROUTI
 #### Scenario: Historical rejects remain unclassified
 
 - **WHEN** a row rejected before this change is inspected or read through the order summary or detail
-- **THEN** its `rejection_origin` is `null` (not a silent default), the responses omit `rejectionOrigin`, and it remains queryable by `rejectionReason`
+- **THEN** its `rejection_origin` is `null` (not a silent default), the responses carry `rejectionOrigin: null`, and it remains queryable by `rejectionReason`

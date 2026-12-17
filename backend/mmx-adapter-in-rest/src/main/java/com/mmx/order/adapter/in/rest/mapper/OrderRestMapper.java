@@ -2,6 +2,7 @@ package com.mmx.order.adapter.in.rest.mapper;
 
 import com.mmx.order.adapter.in.rest.generated.model.ExecuteOrderRequest;
 import com.mmx.order.adapter.in.rest.generated.model.HandoffStatus;
+import com.mmx.order.adapter.in.rest.generated.model.RejectionOrigin;
 import com.mmx.order.adapter.in.rest.generated.model.RejectOrderRequest;
 import com.mmx.order.adapter.in.rest.generated.model.ReceiveOrderRequest;
 import com.mmx.order.adapter.in.rest.generated.model.UpdateOrderRequest;
@@ -69,6 +70,7 @@ public class OrderRestMapper {
             summary.setExecutedRate(order.getExecutionDetails().executedRate().doubleValue());
         }
         summary.setRejectionReason(order.getRejectionReason());
+        summary.setRejectionOrigin(toRejectionOrigin(order));
         if (order.getStatus() == com.mmx.order.domain.model.OrderStatus.EXECUTED
                 && order.getHandoffStatus() != null) {
             summary.setHandoffStatus(HandoffStatus.fromValue(order.getHandoffStatus().name()));
@@ -117,7 +119,14 @@ public class OrderRestMapper {
             d.setGeneratedContractNumber(null);
         }
         d.setRejectionReason(order.getRejectionReason());
+        d.setRejectionOrigin(toRejectionOrigin(order));
         return d;
+    }
+
+    private static RejectionOrigin toRejectionOrigin(MoneyMarketOrder order) {
+        return order.getRejectionOrigin() != null
+                ? RejectionOrigin.fromValue(order.getRejectionOrigin().name())
+                : null;
     }
 
     public ExecuteOrderCommand toExecuteCommand(ExecuteOrderRequest request, UUID orderId, String xTraderId) {

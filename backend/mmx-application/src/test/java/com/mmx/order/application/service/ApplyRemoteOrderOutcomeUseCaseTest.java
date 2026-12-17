@@ -3,7 +3,6 @@ package com.mmx.order.application.service;
 import com.mmx.order.application.port.in.RemoteOrderOutcome;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.ReferenceGenerator;
-import com.mmx.order.domain.exception.InvalidStatusTransitionException;
 import com.mmx.order.domain.exception.RoutedOrderPairIntegrityException;
 import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.DealingReference;
@@ -16,6 +15,7 @@ import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.PortfolioNumber;
+import com.mmx.order.domain.model.RejectionOrigin;
 import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
 import org.junit.jupiter.api.BeforeEach;
@@ -156,13 +156,25 @@ class ApplyRemoteOrderOutcomeUseCaseTest {
 
     @Test
     void executed_onCancelled_throwsMismatchedTerminal_doesNotSave() {
-        // Poison-message guard: a mismatched terminal under at-least-once Kafka surfaces as an error.
+        // Broken pair: a mismatched terminal under at-least-once Kafka is a pair-integrity violation.
         MoneyMarketOrder client = routedSubscriptionClient();
         client.propagateCancelFromHub(FIXED_NOW);
         stubClient(client.getRoutingId(), client);
 
         assertThatThrownBy(() -> subject.apply(executed(client.getRoutingId())))
-                .isInstanceOf(InvalidStatusTransitionException.class);
+                .isInstanceOf(RoutedOrderPairIntegrityException.class);
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void executed_onReceived_throwsPairIntegrity_doesNotSave() {
+        // The hub cannot have executed an order the client side never saw accepted.
+        MoneyMarketOrder client = receivedSubscriptionClient();
+        stubClient(ROUTING_ID, client);
+
+        assertThatThrownBy(() -> subject.apply(executed(ROUTING_ID)))
+                .isInstanceOf(RoutedOrderPairIntegrityException.class);
+        assertThat(client.getStatus()).isEqualTo(OrderStatus.RECEIVED);
         verify(orderRepository, never()).save(any());
     }
 
@@ -175,6 +187,19 @@ class ApplyRemoteOrderOutcomeUseCaseTest {
         when(orderRepository.save(any())).then(returnsFirstArg());
 
         subject.apply(new RemoteOrderOutcome.Cancelled(CLIENT_LE, client.getRoutingId(), FIXED_NOW));
+
+        assertThat(client.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verify(orderRepository).save(client);
+    }
+
+    @Test
+    void cancelled_onReceived_stillApplies_andSaves() {
+        // Characterization: RECEIVED -> CANCELLED is a legal closer (leg B beat leg A).
+        MoneyMarketOrder client = receivedSubscriptionClient();
+        stubClient(ROUTING_ID, client);
+        when(orderRepository.save(any())).then(returnsFirstArg());
+
+        subject.apply(new RemoteOrderOutcome.Cancelled(CLIENT_LE, ROUTING_ID, FIXED_NOW));
 
         assertThat(client.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         verify(orderRepository).save(client);
@@ -204,6 +229,7 @@ class ApplyRemoteOrderOutcomeUseCaseTest {
 
         assertThat(client.getStatus()).isEqualTo(OrderStatus.REJECTED);
         assertThat(client.getRejectionReason()).isEqualTo("Trader declined");
+        assertThat(client.getRejectionOrigin()).isEqualTo(RejectionOrigin.TRADER);
         verify(orderRepository).save(client);
     }
 

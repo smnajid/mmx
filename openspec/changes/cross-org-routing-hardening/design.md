@@ -60,7 +60,8 @@ Architecture-deepening note: `.scratch/architecture-deepening/02-routed-outcome-
   - Add the `rejectionOrigin` field (enum as string) on `OrderEntity`, mapped both ways in `OrderPersistenceMapper`.
   - No backfill: a `TRADER` default would misclassify every historical routing failure, while `null` honestly reads "pre-origin-tracking".
 - **HTTP (contract-first).**
-  - `contracts/002-trader-orders-views/openapi.yaml` gains a `RejectionOrigin` enum schema (`TRADER`, `ROUTING_FAILURE`) and an optional, nullable `rejectionOrigin` on `OrderSummaryResponse` and `OrderDetailsResponse`. It is serialised omit-null, like `handoffStatus` (`x-field-extra-annotation` `NON_NULL`), and mirrored in `api-v1.md`.
+  - `contracts/002-trader-orders-views/openapi.yaml` gains a `RejectionOrigin` enum schema (`TRADER`, `ROUTING_FAILURE`) and a nullable `rejectionOrigin` on `OrderSummaryResponse` and `OrderDetailsResponse`, mirrored in `api-v1.md`. Like `rejectionReason`, it is always present and `null` when the order is not rejected or was rejected before origin tracking.
+  - Why `null` and not omit-null: openapi-generator 7.14 annotates every generated getter with `@JsonInclude(USE_DEFAULTS)`, which overrides a per-field `NON_NULL` (`x-field-extra-annotation` on the field), so a contract-level omit-null cannot take effect. The existing omit-null claims in 002 `api-v1.md` for `counterparty`, `institutionCode` and `handoffStatus` are therefore false today; correcting them is a follow-up, out of scope here.
   - The OpenAPI Generator in `mmx-adapter-in-rest` regenerates `OrderSummaryResponse`, `OrderDetailsResponse` and a `RejectionOrigin` model. `OrderRestMapper` sets the field from `MoneyMarketOrder.getRejectionOrigin()`; no controller changes.
   - The frontend regenerates types (`npm run verify:contracts`) and shows nothing new (UI label deferred).
   - Alternative rejected: deriving the origin from the reason text. It is fragile and is exactly the heuristic this change removes.
@@ -132,7 +133,7 @@ Extend ADR-0002's existing *Cross-org relaxation* section without rewriting it:
 - **[Risk] A routing-failure site added later forgets the origin.** → `rejectAsRoutingFailure` is the only system-originated reject, tests cover every site, and historical `null` is honest.
 - **[Risk] The persistence test migration copy drifts.** → V28 is added to both locations, and `JpaOrderRepositoryTest` fails without it.
 - **[Risk] The client-order gauges query the order table on every scrape.** → One aggregate query per status over a small client deployment. If it grows, cache it with a short TTL.
-- **[Trade-off]** Nullable `rejection_origin`: origin-filtered queries exclude history, and `rejectionOrigin` is absent on historical rows.
+- **[Trade-off]** Nullable `rejection_origin`: origin-filtered queries exclude history, and `rejectionOrigin` is `null` on historical rows.
 - **[Trade-off]** Head-of-line relay ordering: one stuck row blocks all later rows, which is acceptable because failures are broker-wide.
 
 ## Migration Plan
