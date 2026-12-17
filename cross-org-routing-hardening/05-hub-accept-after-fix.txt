@@ -1,0 +1,17 @@
+# Re-check after fix (ed11a21), 2026-12-17
+
+[smoke] CGEG intake CGEG-SMOKE-1797534755 → client-side order 16106f01-6e4f-4204-88bc-98593454972b is ROUTED (Leg A accepted by LODH)
+[smoke] hub-side order fb7919e0-842e-4df2-8877-cc5d8b0d0fc8 on LODH desk (Received)
+[smoke] LODH trader assigned + executed hub-side order fb7919e0-842e-4df2-8877-cc5d8b0d0fc8 (rate 3.55%)
+[smoke] polling CGEG for Leg-B EXECUTED outcome.
+[smoke] client-side order 16106f01-6e4f-4204-88bc-98593454972b is EXECUTED on CGEG (Leg B outcome applied)
+[smoke] order flow CGD@CGEG → LOC@LODH verified end-to-end
+
+IllegalTransactionStateException in stack log after smoke: 0
+
+ outcome_type |  status   | publish_attempts 
+--------------+-----------+------------------
+ ACCEPTED     | PUBLISHED |                0
+ EXECUTED     | PUBLISHED |                0
+(2 rows)
+

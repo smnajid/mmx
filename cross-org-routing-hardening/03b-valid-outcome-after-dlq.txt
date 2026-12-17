@@ -1,0 +1,5 @@
+[smoke] hub-side order 8458e56a-a287-4e60-b6bf-384f208266a9 on LODH desk (Received)
+[smoke] LODH trader assigned + executed hub-side order 8458e56a-a287-4e60-b6bf-384f208266a9 (rate 3.55%)
+[smoke] polling CGEG for Leg-B EXECUTED outcome.
+[smoke] client-side order 51db74a2-5814-41b3-83e3-524c68c68ebc is EXECUTED on CGEG (Leg B outcome applied)
+[smoke] order flow CGD@CGEG → LOC@LODH verified end-to-end

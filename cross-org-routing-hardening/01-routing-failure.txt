@@ -1,0 +1,19 @@
+# Intake of a 1M order for BPVL-01 (client enablement allows only 3M) on CGEG
+{"orderId":"e0c0bc1f-c934-473a-836b-29aa0a6f6e43","status":"REJECTED","legalEntityCode":"CGD"}
+HTTP 201
+
+## GET order detail (rejected)
+{'orderId': 'e0c0bc1f-c934-473a-836b-29aa0a6f6e43', 'status': 'REJECTED', 'rejectionReason': 'Routing failure: client enablement does not include this TERM term for EUR; it is not enabled on BPVL-01', 'rejectionOrigin': 'ROUTING_FAILURE'}
+## GET /api/v1/orders/client?orderType=TERM: summaries
+{'orderId': 'e0c0bc1f-c934-473a-836b-29aa0a6f6e43', 'status': 'REJECTED', 'rejectionReason': 'Routing failure: client enablement does not include this TERM term for EUR; it is not enabled on BPVL-01', 'rejectionOrigin': 'ROUTING_FAILURE'}
+{'orderId': '41c45569-a9db-483f-b1da-d38ae67face0', 'status': 'EXECUTED', 'rejectionReason': None, 'rejectionOrigin': None}
+{'orderId': '5b51b754-21ec-4fcb-858a-91f292f61dbe', 'status': 'EXECUTED', 'rejectionReason': None, 'rejectionOrigin': None}
+{'orderId': '6080b112-1dac-4865-be0f-30ead78b1b43', 'status': 'EXECUTED', 'rejectionReason': None, 'rejectionOrigin': None}
+## DB (CGEG)
+    id    |  status  | rejection_origin |                  reason                  
+----------+----------+------------------+------------------------------------------
+ e0c0bc1f | REJECTED | ROUTING_FAILURE  | Routing failure: client enablement does 
+ 41c45569 | EXECUTED |                  | 
+ 5b51b754 | EXECUTED |                  | 
+(3 rows)
+

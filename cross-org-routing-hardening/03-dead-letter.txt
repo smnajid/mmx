@@ -1,0 +1,26 @@
+# 1. malformed record (not JSON) key=CGD, value 'THIS-IS-NOT-JSON-proof-marker-xyz', published to mmx.routed-order-outcome.LODH -> partition 0 offset 7
+
+# 2. first record on mmx.routed-order-outcome.LODH.dlq.CGEG (stack trace header trimmed)
+key=CGD
+value=THIS-IS-NOT-JSON-proof-marker-xyz
+  kafka_dlt-original-topic=mmx.routed-order-outcome.LODH
+  kafka_dlt-original-consumer-group=mmx-cgeg-routed-outcome
+  mmx-dlq-failure-class=MALFORMED_PAYLOAD
+  mmx-dlq-failure-reason=Failed to decode RoutingOutcomeV1 payload
+  mmx-dlq-source-topic=mmx.routed-order-outcome.LODH
+  mmx-dlq-source-partition=0
+  mmx-dlq-source-offset=7
+  mmx-dlq-attempts=1
+  mmx-dlq-detected-at=2026-12-17T18:39:57.042624752Z
+
+# 3. CGEG ERROR line for offset 7 (exactly one; no payload)
+ERROR lines for offset=7: 1
+[cgeg] 2026-12-17T18:39:57.193Z ERROR 12972 --- [mmx] [ntainer#0-0-C-1] .a.o.m.RoutingOutcomeDeadLetterRecoverer : Leg-B routed-order outcome dead-lettered: failureClass=MALFORMED_PAYLOAD sourceTopic=mmx.routed-order-outcome.LODH partition=0 offset=7 attempts=1
+log lines containing payload text: 0
+
+# 4. consumer moved on: offset 8 (a valid outcome from the next order flow) was applied
+[smoke] hub-side order 8458e56a-a287-4e60-b6bf-384f208266a9 on LODH desk (Received)
+[smoke] LODH trader assigned + executed hub-side order 8458e56a-a287-4e60-b6bf-384f208266a9 (rate 3.55%)
+[smoke] polling CGEG for Leg-B EXECUTED outcome.
+[smoke] client-side order 51db74a2-5814-41b3-83e3-524c68c68ebc is EXECUTED on CGEG (Leg B outcome applied)
+[smoke] order flow CGD@CGEG → LOC@LODH verified end-to-end

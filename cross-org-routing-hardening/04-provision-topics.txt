@@ -1,0 +1,68 @@
+# scripts/provision-topics.sh via docker-exec rpk wrapper (host has no rpk)
+[topics] Checking Kafka broker reachability at localhost:9092...
+[topics] Provisioning topic mmx.routed-order-outcome.LODH (LODH-owned, org-suffixed leg-B channel)...
+TOPIC                          STATUS
+mmx.routed-order-outcome.LODH  TOPIC_ALREADY_EXISTS: The topic has already been created
+[topics] Topic mmx.routed-order-outcome.LODH already exists or could not be created (continuing for ACL step).
+[topics] Granting hub publisher ACL on mmx.routed-order-outcome.LODH (User:LODH: produce+describe)...
+PRINCIPAL  HOST  RESOURCE-TYPE  RESOURCE-NAME                  RESOURCE-PATTERN-TYPE  OPERATION  PERMISSION  ERROR
+User:LODH  *     TOPIC          mmx.routed-order-outcome.LODH  LITERAL                DESCRIBE   ALLOW       
+User:LODH  *     TOPIC          mmx.routed-order-outcome.LODH  LITERAL                WRITE      ALLOW       
+[topics] Granting CGEG consume-only ACL on mmx.routed-order-outcome.LODH (User:CGED: read+describe)...
+PRINCIPAL  HOST  RESOURCE-TYPE  RESOURCE-NAME                  RESOURCE-PATTERN-TYPE  OPERATION  PERMISSION  ERROR
+User:CGED  *     GROUP          User:CGED-consumer-group       LITERAL                DESCRIBE   ALLOW       
+User:CGED  *     GROUP          User:CGED-consumer-group       LITERAL                READ       ALLOW       
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH  LITERAL                DESCRIBE   ALLOW       
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH  LITERAL                READ       ALLOW       
+[topics] Provisioning topic mmx.routed-order-outcome.LODH.dlq.CGEG (CGEG-owned leg-B dead-letter topic)...
+TOPIC                                   STATUS
+mmx.routed-order-outcome.LODH.dlq.CGEG  OK
+[topics] Granting CGEG produce ACL on mmx.routed-order-outcome.LODH.dlq.CGEG (User:CGED: write+describe)...
+PRINCIPAL  HOST  RESOURCE-TYPE  RESOURCE-NAME                           RESOURCE-PATTERN-TYPE  OPERATION  PERMISSION  ERROR
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH.dlq.CGEG  LITERAL                DESCRIBE   ALLOW       
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH.dlq.CGEG  LITERAL                WRITE      ALLOW       
+[topics] Cross-org topic + ACL provisioning complete.
+[topics] Reminder: register the RoutingOutcomeV1 schema subject with ./scripts/register-schemas.sh
+
+# describe DLQ topic
+KEY                                   VALUE          SOURCE
+cleanup.policy                        delete         DYNAMIC_TOPIC_CONFIG
+compression.type                      producer       DEFAULT_CONFIG
+delete.retention.ms                   -1             DEFAULT_CONFIG
+flush.bytes                           262144         DEFAULT_CONFIG
+flush.ms                              100            DEFAULT_CONFIG
+initial.retention.local.target.bytes  -1             DEFAULT_CONFIG
+initial.retention.local.target.ms     -1             DEFAULT_CONFIG
+max.compaction.lag.ms                 9223372036854  DEFAULT_CONFIG
+max.message.bytes                     1048576        DEFAULT_CONFIG
+message.timestamp.after.max.ms        3600000        DEFAULT_CONFIG
+message.timestamp.before.max.ms       9223372036854  DEFAULT_CONFIG
+message.timestamp.type                CreateTime     DEFAULT_CONFIG
+min.cleanable.dirty.ratio             0.2            DEFAULT_CONFIG
+min.compaction.lag.ms                 0              DEFAULT_CONFIG
+redpanda.iceberg.mode                 disabled       DEFAULT_CONFIG
+redpanda.leaders.preference           none           DEFAULT_CONFIG
+redpanda.remote.allowgaps             false          DEFAULT_CONFIG
+redpanda.remote.delete                true           DEFAULT_CONFIG
+redpanda.remote.read                  false          DEFAULT_CONFIG
+redpanda.remote.write                 false          DEFAULT_CONFIG
+redpanda.storage.mode                 unset          DEFAULT_CONFIG
+retention.bytes                       -1             DEFAULT_CONFIG
+retention.local.target.bytes          -1             DEFAULT_CONFIG
+retention.local.target.ms             86400000       DEFAULT_CONFIG
+retention.ms                          -1             DYNAMIC_TOPIC_CONFIG
+segment.bytes                         134217728      DEFAULT_CONFIG
+segment.ms                            1209600000     DEFAULT_CONFIG
+write.caching                         true           DEFAULT_CONFIG
+PARTITION  LEADER  EPOCH  REPLICAS  LOG-START-OFFSET  HIGH-WATERMARK
+0          0       1      [0]       0                 0
+# ACLs
+PRINCIPAL  HOST  RESOURCE-TYPE  RESOURCE-NAME                           RESOURCE-PATTERN-TYPE  OPERATION  PERMISSION  ERROR
+User:CGED  *     GROUP          User:CGED-consumer-group                LITERAL                DESCRIBE   ALLOW
+User:CGED  *     GROUP          User:CGED-consumer-group                LITERAL                READ       ALLOW
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH           LITERAL                DESCRIBE   ALLOW
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH           LITERAL                READ       ALLOW
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH.dlq.CGEG  LITERAL                DESCRIBE   ALLOW
+User:CGED  *     TOPIC          mmx.routed-order-outcome.LODH.dlq.CGEG  LITERAL                WRITE      ALLOW
+User:LODH  *     TOPIC          mmx.routed-order-outcome.LODH           LITERAL                DESCRIBE   ALLOW
+User:LODH  *     TOPIC          mmx.routed-order-outcome.LODH           LITERAL                WRITE      ALLOW

@@ -1,0 +1,6 @@
+[
+ {"n":1,"scenario":"Routing failure classified","evidence":"01-routing-failure.txt","expected":"rejectionOrigin=ROUTING_FAILURE on detail+summary; null on non-rejected","observed":"REJECTED, ROUTING_FAILURE on detail, summary, DB column; executed orders carry null","result":"PASS"},
+ {"n":2,"scenario":"Routing-outcome relay never gives up","evidence":"02-relay-broker-paused.txt","expected":"PENDING with attempts rising, never FAILED; published after restore; client order reflects outcome","observed":"PENDING, attempts 0->3 (WARN lines 1,2,3); after unpause PUBLISHED; client ROUTED->EXECUTED; 0 FAILED rows","result":"PASS"},
+ {"n":3,"scenario":"Malformed record dead-lettered, consumer moves on","evidence":"03-dead-letter.txt","expected":"DLQ record with original value + mmx-dlq-* headers, one ERROR line w/o payload, later outcome applied","observed":"as expected; failure-class MALFORMED_PAYLOAD, attempts=1; next valid outcome EXECUTED","result":"PASS"},
+ {"n":4,"scenario":"Topic provisioning","evidence":"04-provision-topics.txt","expected":"DLQ topic 1 partition, retention -1, cleanup delete, CGEG write+describe ACL, no LODH ACL","observed":"as expected (principal is named User:CGED in the script)","result":"PASS"}
+]

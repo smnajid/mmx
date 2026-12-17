@@ -1,0 +1,72 @@
+client intake: {"orderId":"660e564e-32b2-488f-9537-d214a0e7019a","status":"ROUTED","legalEntityCode":"CGD"}
+hub order: 827be904-d1b2-4428-9d7b-7103b10cc13a
+
+== before pause: client order status
+ROUTED
+== docker pause mmx-redpanda
+mmx-redpanda
+== hub execute
+{"orderId":"827be904-d1b2-4428-9d7b-7103b10cc13a","externalOrderReference":"5e339b8d-aa25-32fa-ba15-14161e30031f","orderType":"TERM","orderOperation":"SUBSCRIPTION","portfolioNumber":"CGD-LOC-001","cu
+t+5s attempts=0
+t+10s attempts=0
+t+15s attempts=0
+t+20s attempts=0
+t+25s attempts=0
+t+30s attempts=0
+t+35s attempts=0
+t+40s attempts=0
+t+45s attempts=0
+t+50s attempts=0
+t+55s attempts=0
+t+60s attempts=0
+t+65s attempts=0
+t+70s attempts=0
+t+75s attempts=0
+t+80s attempts=0
+t+85s attempts=0
+t+90s attempts=0
+t+95s attempts=0
+t+100s attempts=0
+t+105s attempts=0
+t+110s attempts=0
+t+115s attempts=0
+t+120s attempts=0
+t+125s attempts=0
+t+130s attempts=0
+t+135s attempts=0
+t+140s attempts=0
+t+145s attempts=0
+t+150s attempts=0
+t+155s attempts=0
+t+160s attempts=0
+t+165s attempts=0
+t+170s attempts=0
+t+175s attempts=0
+t+180s attempts=0
+t+185s attempts=0
+t+190s attempts=0
+t+195s attempts=0
+t+200s attempts=0
+== outbox while paused (after attempts rise)
+ hub_order | outcome_type | status  | publish_attempts | created  | last_attempt 
+-----------+--------------+---------+------------------+----------+--------------
+ 827be904  | EXECUTED     | PENDING |                0 | 18:26:34 | 
+(1 row)
+
+== client order while paused
+ROUTED
+== relay WARN lines (LODH)
+[lodh] 2026-12-17T18:27:05.050Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.BackOfficeOutboxRelayWorker  : Kafka publish failed for orderId=827be904-d1b2-4428-9d7b-7103b10cc13a attempt=1/5: java.util.concurrent.TimeoutException
+[lodh] 2026-12-17T18:27:35.062Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.BackOfficeOutboxRelayWorker  : Kafka publish failed for orderId=827be904-d1b2-4428-9d7b-7103b10cc13a attempt=2/5: java.util.concurrent.TimeoutException
+[lodh] 2026-12-17T18:28:35.076Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.BackOfficeOutboxRelayWorker  : Kafka publish failed for orderId=827be904-d1b2-4428-9d7b-7103b10cc13a attempt=3/5: org.springframework.kafka.KafkaException: Send failed
+== docker unpause
+mmx-redpanda
+== outbox after restore
+ hub_order | outcome_type |  status   | publish_attempts | created  | last_attempt 
+-----------+--------------+-----------+------------------+----------+--------------
+ 827be904  | EXECUTED     | PUBLISHED |                0 | 18:26:34 | 
+(1 row)
+
+== client order after restore: EXECUTED
+== health
+{"components":{"db":{"details":{"database":"PostgreSQL","validationQuery":"isValid()"},"status":"UP"},"diskSpace":{"details":{"total":30084825088,"free":9159856128,"threshold":10485760,"path":"/home/azureuser/projects/mmx/backend/mmx-bootstrap/.","exists":true},"status":"UP"},"livenessState":{"status":"UP"},"ping":{"status":"UP"},"readinessState":{"status":"UP"},"ssl":{"details":{"expiringChains":[],"invalidChains":[],"validChains":[]},"status":"UP"}},"groups":["liveness","readiness"],"status":"UP"}{"components":{"db":{"details":{"database":"PostgreSQL","validationQuery":"isValid()"},"status":"UP"},"diskSpace":{"details":{"total":30084825088,"free":9159856128,"threshold":10485760,"path":"/home/azureuser/projects/mmx/backend/mmx-bootstrap/.","exists":true},"status":"UP"},"livenessState":{"status":"UP"},"ping":{"status":"UP"},"readinessState":{"status":"UP"},"ssl":{"details":{"expiringChains":[],"invalidChains":[],"validChains":[]},"status":"UP"}},"groups":["liveness","readiness"],"status":"UP"}

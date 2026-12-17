@@ -1,0 +1,124 @@
+client intake: {"orderId":"8704b62a-8e87-406c-b180-0ec6adbc7abf","status":"ROUTED","legalEntityCode":"CGD"}
+hub order: 324e01e1-6cbe-44e1-9765-6e11cdd83349
+
+== before pause: client order status
+ROUTED
+== docker pause mmx-redpanda
+mmx-redpanda
+== hub execute
+{"orderId":"324e01e1-6cbe-44e1-9765-6e11cdd83349","externalOrderReference":"d0329c45-f1e4-326d-b183-6e2b8539455a","orderType":"TERM","orderOperation":"SUBSCRIPTION","portfolioNumber":"CGD-LOC-001","cu
+t+5s attempts=0
+t+10s attempts=0
+t+15s attempts=0
+t+20s attempts=0
+t+25s attempts=0
+t+30s attempts=0
+t+35s attempts=0
+t+40s attempts=0
+t+45s attempts=0
+t+50s attempts=0
+t+55s attempts=0
+t+60s attempts=0
+t+65s attempts=0
+t+70s attempts=0
+t+75s attempts=0
+t+80s attempts=0
+t+85s attempts=0
+t+90s attempts=0
+t+95s attempts=0
+t+100s attempts=0
+t+105s attempts=0
+t+110s attempts=0
+t+115s attempts=0
+t+120s attempts=0
+t+125s attempts=0
+t+130s attempts=0
+t+135s attempts=0
+t+140s attempts=0
+t+145s attempts=0
+t+150s attempts=0
+t+155s attempts=0
+t+160s attempts=0
+t+165s attempts=0
+t+170s attempts=0
+t+175s attempts=0
+t+180s attempts=0
+t+185s attempts=0
+t+190s attempts=0
+t+195s attempts=0
+t+200s attempts=0
+t+205s attempts=0
+t+210s attempts=0
+t+215s attempts=0
+t+220s attempts=0
+t+225s attempts=0
+t+230s attempts=0
+t+235s attempts=0
+t+240s attempts=0
+t+245s attempts=0
+t+250s attempts=0
+t+255s attempts=0
+t+260s attempts=0
+t+265s attempts=0
+t+270s attempts=0
+t+275s attempts=0
+t+280s attempts=0
+t+285s attempts=0
+t+290s attempts=0
+t+295s attempts=0
+t+300s attempts=1
+t+305s attempts=1
+t+310s attempts=1
+t+315s attempts=1
+t+320s attempts=1
+t+325s attempts=1
+t+330s attempts=1
+t+335s attempts=1
+t+340s attempts=1
+t+345s attempts=1
+t+350s attempts=1
+t+355s attempts=1
+t+360s attempts=2
+t+365s attempts=2
+t+370s attempts=2
+t+375s attempts=2
+t+380s attempts=2
+t+385s attempts=2
+t+390s attempts=2
+t+395s attempts=2
+t+400s attempts=2
+t+405s attempts=2
+t+410s attempts=2
+t+415s attempts=2
+t+420s attempts=2
+t+425s attempts=3
+== outbox while paused (after attempts rise)
+ hub_order | outcome_type | status  | publish_attempts | created  | last_attempt 
+-----------+--------------+---------+------------------+----------+--------------
+ 324e01e1  | EXECUTED     | PENDING |                3 | 18:30:47 | 18:37:51
+(1 row)
+
+== client order while paused
+ROUTED
+== relay WARN lines (LODH)
+[lodh] 2026-12-17T18:33:48.269Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.BackOfficeOutboxRelayWorker  : Kafka publish failed for orderId=324e01e1-6cbe-44e1-9765-6e11cdd83349 attempt=4/5: org.springframework.kafka.KafkaException: Send failed
+[lodh] 2026-12-17T18:34:48.276Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.BackOfficeOutboxRelayWorker  : Kafka publish failed for orderId=324e01e1-6cbe-44e1-9765-6e11cdd83349 attempt=5/5: org.springframework.kafka.KafkaException: Send failed
+[lodh] 2026-12-17T18:34:48.283Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.BackOfficeOutboxRelayWorker  : Outbox publish exhausted; orderId=324e01e1-6cbe-44e1-9765-6e11cdd83349 marked FAILED (handoff integration problem)
+[lodh] 2026-12-17T18:35:48.294Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.RoutingOutcomeRelayWorker    : Routing-outcome Kafka publish failed for originatingLe=CGD routingId=d0329c45-f1e4-326d-b183-6e2b8539455a attempt=1, retrying: org.springframework.kafka.KafkaException: Send failed
+== docker unpause
+mmx-redpanda
+== outbox after restore
+ hub_order | outcome_type |  status   | publish_attempts | created  | last_attempt 
+-----------+--------------+-----------+------------------+----------+--------------
+ 324e01e1  | EXECUTED     | PUBLISHED |                3 | 18:30:47 | 18:37:51
+(1 row)
+
+== client order after restore: EXECUTED
+== health
+{"components":{"db":{"details":{"database":"PostgreSQL","validationQuery":"isValid()"},"status":"UP"},"diskSpace":{"details":{"total":30084825088,"free":9124675584,"threshold":10485760,"path":"/home/azureuser/projects/mmx/backend/mmx-bootstrap/.","exists":true},"status":"UP"},"livenessState":{"status":"UP"},"ping":{"status":"UP"},"readinessState":{"status":"UP"},"ssl":{"details":{"expiringChains":[],"invalidChains":[],"validChains":[]},"status":"UP"}},"groups":["liveness","readiness"],"status":"UP"}{"components":{"db":{"details":{"database":"PostgreSQL","validationQuery":"isValid()"},"status":"UP"},"diskSpace":{"details":{"total":30084825088,"free":9124671488,"threshold":10485760,"path":"/home/azureuser/projects/mmx/backend/mmx-bootstrap/.","exists":true},"status":"UP"},"livenessState":{"status":"UP"},"ping":{"status":"UP"},"readinessState":{"status":"UP"},"ssl":{"details":{"expiringChains":[],"invalidChains":[],"validChains":[]},"status":"UP"}},"groups":["liveness","readiness"],"status":"UP"}
+== all RoutingOutcomeRelayWorker WARN lines for this routing id (from .scratch/run/cross-org.log)
+[lodh] 2026-12-17T18:35:48.294Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.RoutingOutcomeRelayWorker    : Routing-outcome Kafka publish failed for originatingLe=CGD routingId=d0329c45-f1e4-326d-b183-6e2b8539455a attempt=1, retrying: org.springframework.kafka.KafkaException: Send failed
+[lodh] 2026-12-17T18:36:49.307Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.RoutingOutcomeRelayWorker    : Routing-outcome Kafka publish failed for originatingLe=CGD routingId=d0329c45-f1e4-326d-b183-6e2b8539455a attempt=2, retrying: org.springframework.kafka.KafkaException: Send failed
+[lodh] 2026-12-17T18:37:51.322Z  WARN 12724 --- [mmx] [   scheduling-1] c.m.o.a.o.m.RoutingOutcomeRelayWorker    : Routing-outcome Kafka publish failed for originatingLe=CGD routingId=d0329c45-f1e4-326d-b183-6e2b8539455a attempt=3, retrying: org.springframework.kafka.KafkaException: Send failed
+== no FAILED row:
+0
