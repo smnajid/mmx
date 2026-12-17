@@ -130,14 +130,14 @@ public class CrossOrgRoutingModuleConfiguration {
             OrderRepository orderRepository,
             RoutingOutcomeOutbox routingOutcomeOutbox,
             Clock clock) {
-        return new AcceptRoutedHubOrderService(
+        return new TransactionalAcceptRoutedHubOrderUseCase(new AcceptRoutedHubOrderService(
                 hubLegalEntityCode,
                 membershipPort,
                 delegatedGrantRepository,
                 institutionRepository,
                 orderRepository,
                 routingOutcomeOutbox,
-                clock);
+                clock));
     }
 
     @Bean

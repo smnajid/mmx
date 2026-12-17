@@ -93,6 +93,21 @@ class RoutingOutcomeRelayWorkerTest {
         assertThat(row.getStatus()).isEqualTo(PUBLISHED);
     }
 
+    @ParameterizedTest
+    @CsvSource({"0,60000", "-5,60000", "1000,999", "5000,1000"})
+    void a_backoff_outside_1_le_initial_le_max_is_refused_at_construction(long initialMs, long maxMs) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> new RoutingOutcomeRelayWorker(
+                                outboxRepository, kafkaTemplate, TOPIC, clock, initialMs, maxMs))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("1 <= initial <= max");
+    }
+
+    @Test
+    void equal_initial_and_max_backoff_is_accepted() {
+        assertThat(new RoutingOutcomeRelayWorker(outboxRepository, kafkaTemplate, TOPIC, clock, 1L, 1L)).isNotNull();
+    }
+
     @Test
     void empty_queue_publishes_nothing() {
         worker.drainPendingBatch(5);

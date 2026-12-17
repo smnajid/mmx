@@ -2,6 +2,8 @@ package com.mmx.order.config;
 
 import com.mmx.order.MmxApplication;
 import com.mmx.order.application.port.in.AcceptRoutedHubOrderUseCase;
+import com.mmx.order.support.RestTestInstitutions;
+import com.mmx.order.support.RoutedClientFixture;
 import com.mmx.order.support.SharedPostgresTestBase;
 
 import org.junit.jupiter.api.Tag;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
@@ -17,6 +20,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -38,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "mmx.cross-org.hub-legal-entity-code=LOC",
         "mmx.cross-org.outcome-topic=mmx.routed-order-outcome.TEST",
         "mmx.cross-org.credentials.test-hub-key=CGD",
+        "mmx.cross-org.credentials.test-par-key=PAR",
 })
 @SpringBootTest(classes = MmxApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("rest-test")
@@ -48,6 +54,9 @@ class CrossOrgHubDeploymentIntegrationTest extends SharedPostgresTestBase {
 
     @Autowired
     AcceptRoutedHubOrderUseCase acceptRoutedHubOrderUseCase;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     private final HttpClient httpClient =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -68,6 +77,79 @@ class CrossOrgHubDeploymentIntegrationTest extends SharedPostgresTestBase {
     void legAInbound_withUnknownCredential_returns401() throws Exception {
         HttpResponse<String> response = postLegA("no-such-key");
         assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void legAAccept_commitsHubOrderAndAcceptedOutboxRowTogether() throws Exception {
+        UUID routingId = prepareGrantedPar();
+
+        HttpResponse<String> response = postLegA("test-par-key", parBody(routingId));
+
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(hubOrders(routingId)).isEqualTo(1);
+        assertThat(acceptedOutboxRows(routingId)).isEqualTo(1);
+    }
+
+    @Test
+    void legAAccept_repeatedWithSameRoutingId_returnsAcceptWithoutSecondOrderOrOutboxRow() throws Exception {
+        UUID routingId = prepareGrantedPar();
+
+        HttpResponse<String> first = postLegA("test-par-key", parBody(routingId));
+        HttpResponse<String> retry = postLegA("test-par-key", parBody(routingId));
+
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(200);
+        assertThat(retry.statusCode()).as(retry.body()).isEqualTo(200);
+        assertThat(hubOrders(routingId)).isEqualTo(1);
+        assertThat(acceptedOutboxRows(routingId)).isEqualTo(1);
+    }
+
+    private UUID prepareGrantedPar() throws Exception {
+        RoutedClientFixture fixture = new RoutedClientFixture(port);
+        fixture.grant("EUR", List.of("3M"), List.of());
+        fixture.hubAccounts("LOC-" + RestTestInstitutions.BANKCO_CODE + "-T", "LOC-" + RestTestInstitutions.BANKCO_CODE + "-OC");
+        return UUID.randomUUID();
+    }
+
+    private int hubOrders(UUID routingId) {
+        return jdbc.queryForObject(
+                "select count(*) from money_market_order where routing_id = ? and originating_legal_entity_code = 'PAR'",
+                Integer.class, routingId);
+    }
+
+    private int acceptedOutboxRows(UUID routingId) {
+        return jdbc.queryForObject(
+                "select count(*) from routing_outcome_outbox where routing_id = ? and outcome_type = 'ACCEPTED'",
+                Integer.class, routingId);
+    }
+
+    private static String parBody(UUID routingId) {
+        return """
+                {
+                  "routingId": "%s",
+                  "portfolioNumber": "PAR-LOC-001",
+                  "institutionCode": "%s",
+                  "clientCounterpartyAccount": "PAR-BI-T",
+                  "originatingExternalOrderReference": "PAR-TEST-%s",
+                  "currency": "EUR",
+                  "amount": 1000000,
+                  "valueDate": "2099-01-01",
+                  "orderType": "TERM",
+                  "orderOperation": "SUBSCRIPTION",
+                  "tenor": "3M"
+                }
+                """.formatted(routingId, RestTestInstitutions.BANKCO_CODE, routingId);
+    }
+
+    private HttpResponse<String> postLegA(String credentialKey, String body) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/v1/cross-org/routed-orders"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (credentialKey != null) {
+            builder.header("X-MMX-CrossOrg-Key", credentialKey);
+        }
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> postLegA(String credentialKey) throws Exception {

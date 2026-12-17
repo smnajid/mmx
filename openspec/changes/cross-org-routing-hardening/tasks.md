@@ -160,7 +160,7 @@ Owner tags: **[backend]**, **[frontend]**, **[docs]**. Out of scope (see proposa
   - set them in `application-cgeg.yml` (`mmx.routed-order-outcome.LODH.dlq.CGEG`), separate from the leg-A `mmx.cross-org.retry.*` block.
 
   No actuator or metrics change.
-- [ ] 8.3 [backend] Provision `mmx.routed-order-outcome.LODH.dlq.CGEG` in `scripts/provision-topics.sh`. It is consumer-owned, with a CGEG produce + describe ACL and no LODH ACL. Verify by running the script against the dev stack and checking the topic with `rpk topic describe`.
+- [x] 8.3 [backend] Provision `mmx.routed-order-outcome.LODH.dlq.CGEG` in `scripts/provision-topics.sh`. It is consumer-owned, with a CGEG produce + describe ACL and no LODH ACL. Verify by running the script against the dev stack and checking the topic with `rpk topic describe`.
 
 ## 9. Docs (ADR, CONTEXT, Serena memory)
 

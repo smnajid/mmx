@@ -19,7 +19,7 @@
 # NOTE on ACLs: the dev Redpanda container runs in dev-container mode without SASL/SSL, so
 # ACLs are not enforced locally — this script still issues the rpk acl commands so the same
 # script is the source of truth for production broker provisioning (where SASL/SSL + ACL
-# authorizer are enabled). Adjust CGED_PRINCIPAL / HUB_PRINCIPAL to your deployment principals.
+# authorizer are enabled). Adjust CGEG_PRINCIPAL / HUB_PRINCIPAL to your deployment principals.
 
 set -euo pipefail
 
@@ -29,7 +29,7 @@ BROKER_ARGS="--brokers ${BOOTSTRAP}"
 # Hub (LODH) is the sole publisher; client (CGEG) is consume-only.
 HUB_TOPIC="mmx.routed-order-outcome.LODH"
 HUB_PRINCIPAL="${HUB_PRINCIPAL:-User:LODH}"
-CGED_PRINCIPAL="${CGED_PRINCIPAL:-User:CGED}"
+CGEG_PRINCIPAL="${CGEG_PRINCIPAL:-User:CGEG}"
 
 # Consumer-owned dead-letter topic: mmx.routed-order-outcome.{hubOrgCode}.dlq.{consumerOrgCode}.
 # Same name as mmx.cross-org.dead-letter-topic in application-cgeg.yml.
@@ -63,14 +63,14 @@ rpk ${BROKER_ARGS} acl create \
   --topic "${HUB_TOPIC}" \
   2>/dev/null || warn "ACL grant for ${HUB_PRINCIPAL} skipped (authorizer not enabled in dev-container mode)."
 
-log "Granting CGEG consume-only ACL on ${HUB_TOPIC} (${CGED_PRINCIPAL}: read+describe)..."
+log "Granting CGEG consume-only ACL on ${HUB_TOPIC} (${CGEG_PRINCIPAL}: read+describe)..."
 rpk ${BROKER_ARGS} acl create \
-  --allow-principal "${CGED_PRINCIPAL}" \
+  --allow-principal "${CGEG_PRINCIPAL}" \
   --operation read \
   --operation describe \
   --topic "${HUB_TOPIC}" \
-  --group "${CGED_PRINCIPAL}-consumer-group" \
-  2>/dev/null || warn "ACL grant for ${CGED_PRINCIPAL} skipped (authorizer not enabled in dev-container mode)."
+  --group "${CGEG_PRINCIPAL}-consumer-group" \
+  2>/dev/null || warn "ACL grant for ${CGEG_PRINCIPAL} skipped (authorizer not enabled in dev-container mode)."
 
 # Quarantined records await manual reconciliation (nothing replays them), so keep them: no time or
 # size retention, and no compaction (the key is not unique per record).
@@ -80,13 +80,13 @@ rpk ${BROKER_ARGS} topic create "${DLQ_TOPIC}" --replicas 1 --partitions 1 \
   -c retention.ms=-1 || warn "Topic ${DLQ_TOPIC} already exists or could not be created (continuing for ACL step)."
 
 # CGEG is the sole producer; there is deliberately NO ACL for the hub principal on this topic.
-log "Granting CGEG produce ACL on ${DLQ_TOPIC} (${CGED_PRINCIPAL}: write+describe)..."
+log "Granting CGEG produce ACL on ${DLQ_TOPIC} (${CGEG_PRINCIPAL}: write+describe)..."
 rpk ${BROKER_ARGS} acl create \
-  --allow-principal "${CGED_PRINCIPAL}" \
+  --allow-principal "${CGEG_PRINCIPAL}" \
   --operation write \
   --operation describe \
   --topic "${DLQ_TOPIC}" \
-  2>/dev/null || warn "ACL grant for ${CGED_PRINCIPAL} on ${DLQ_TOPIC} skipped (authorizer not enabled in dev-container mode)."
+  2>/dev/null || warn "ACL grant for ${CGEG_PRINCIPAL} on ${DLQ_TOPIC} skipped (authorizer not enabled in dev-container mode)."
 
 log "Cross-org topic + ACL provisioning complete."
 log "Reminder: register the RoutingOutcomeV1 schema subject with ./scripts/register-schemas.sh"
