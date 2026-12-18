@@ -62,6 +62,53 @@ class RemoteOrderLifecycleTest {
     }
 
     @Test
+    void assignRoutingId_onReceived_carriesTheRoutingIdWithoutChangingStatus() {
+        // Silence is never terminal: the order carries its routing id from the moment it is routed out,
+        // so a later leg-B outcome can find it, while it stays RECEIVED until a signal arrives.
+        MoneyMarketOrder client = remoteClientOrderInReceived();
+        RoutingId routingId = RoutingId.fromClientOrderId(client.getId());
+
+        client.assignRoutingId(routingId);
+
+        assertThat(client.getStatus()).isEqualTo(OrderStatus.RECEIVED);
+        assertThat(client.getRoutingId()).isEqualTo(routingId);
+    }
+
+    @Test
+    void assignRoutingId_isIdempotentForTheSameRoutingId() {
+        MoneyMarketOrder client = remoteClientOrderInReceived();
+        RoutingId routingId = RoutingId.fromClientOrderId(client.getId());
+        client.assignRoutingId(routingId);
+
+        client.assignRoutingId(routingId);
+
+        assertThat(client.getRoutingId()).isEqualTo(routingId);
+    }
+
+    @Test
+    void assignRoutingId_refusesADifferentRoutingId_whenOneIsAlreadyCarried() {
+        MoneyMarketOrder client = remoteClientOrderInReceived();
+        RoutingId routingId = RoutingId.fromClientOrderId(client.getId());
+        client.assignRoutingId(routingId);
+
+        assertThatThrownBy(() -> client.assignRoutingId(RoutingId.fromClientOrderId(UUID.randomUUID())))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(client.getRoutingId()).isEqualTo(routingId);
+    }
+
+    @Test
+    void markRouted_afterAssignRoutingId_closesReceivedToRoutedUnderTheSameRoutingId() {
+        MoneyMarketOrder client = remoteClientOrderInReceived();
+        RoutingId routingId = RoutingId.fromClientOrderId(client.getId());
+        client.assignRoutingId(routingId);
+
+        client.markRouted(routingId, FIXED_NOW);
+
+        assertThat(client.getStatus()).isEqualTo(OrderStatus.ROUTED);
+        assertThat(client.getRoutingId()).isEqualTo(routingId);
+    }
+
+    @Test
     void applyAcceptedFromLegB_closesReceivedToRouted_sameTransitionAsLegA() {
         // Leg B is the authoritative lifecycle mirror: it closes Received→Routed using the same
         // domain transition as leg A (no leg-B-specific status value).

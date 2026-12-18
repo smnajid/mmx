@@ -1,7 +1,20 @@
 package com.mmx.order.e2e;
 
 import com.mmx.order.MmxApplication;
+import com.mmx.order.application.command.ReceiveOrderCommand;
+import com.mmx.order.application.port.in.IntakeUseCase;
+import com.mmx.order.application.port.out.ClientEnablementRepository;
+import com.mmx.order.application.port.out.Clock;
+import com.mmx.order.application.port.out.InstitutionRepository;
 import com.mmx.order.application.port.out.OrderRepository;
+import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
+import com.mmx.order.application.service.RemoteRoutedOrderIntake;
+import com.mmx.order.domain.model.ClientEnablement;
+import com.mmx.order.domain.model.CounterpartyAccounts;
+import com.mmx.order.domain.model.HubInstitutionLink;
+import com.mmx.order.domain.model.Institution;
+import com.mmx.order.domain.model.LegalEntity;
+import com.mmx.order.domain.model.OrganisationCode;
 import com.mmx.order.domain.model.ExternalOrderReference;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.MoneyMarketOrder;
@@ -219,46 +232,64 @@ class RoutingOutcomeDeadLetterE2ETest {
 
     @Test
     @Order(4)
-    void a_later_valid_accepted_is_applied_so_the_consumer_advanced() throws Exception {
-        MoneyMarketOrder received = seedReceivedClientOrderWithRoutingId();
-        RoutingId routingId = received.getRoutingId();
+    void a_leg_b_accepted_closes_an_order_whose_leg_a_was_silent_and_the_consumer_advances() throws Exception {
+        MoneyMarketOrder received = intakeOrderWhileLegAIsSilent();
+        RoutingId routingId = RoutingId.fromClientOrderId(received.getId());
         OrderRepository orders = cgeg.getBean(OrderRepository.class);
 
         send(OWN_LE, outcomeJson("ACCEPTED", routingId.value(), "\"acceptedAt\": \"" + Instant.now() + "\""));
 
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
                 assertThat(orders.findById(received.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.ROUTED));
+        assertThat(deadLetters).as("nothing about this order was dead-lettered")
+                .noneMatch(r -> r.value() != null && r.value().contains(routingId.value().toString()));
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────
 
-    private MoneyMarketOrder seedReceivedClientOrderWithRoutingId() {
-        MoneyMarketOrder fresh = MoneyMarketOrder.create(
-                new ExternalOrderReference("E2E-DLQ-" + RUN),
-                new LegalEntityCode(OWN_LE),
-                OrderType.TERM,
-                OrderOperation.SUBSCRIPTION,
-                new PortfolioNumber("CGD-PM-E2E"),
-                "EUR",
-                new BigDecimal("1000000"),
-                LocalDate.now().plusDays(2),
-                null,
-                Tenor._3M,
-                null,
-                null,
-                "E2E-INST",
-                "E2E Bank",
-                LocalDate.now());
-        // RECEIVED with its routing id already recorded: the state a leg-B ACCEPTED can find and advance.
-        MoneyMarketOrder received = MoneyMarketOrder.reconstitute(
-                fresh.getId(), fresh.getExternalOrderReference(), fresh.getLegalEntityCode(), fresh.getOrderType(),
-                fresh.getOrderOperation(), fresh.getPortfolioNumber(), fresh.getCurrency(), fresh.getAmount(),
-                fresh.getValueDate(), fresh.getMinimumRate(), fresh.getTenor(), fresh.getNoticePeriod(),
-                fresh.getSourceContractNumber(), fresh.getInstitutionCode(), fresh.getCounterparty(),
-                OrderStatus.RECEIVED, null, null, null, null, fresh.getHandoffStatus(),
-                RoutingId.fromClientOrderId(fresh.getId()), null, null, fresh.getCreatedAt(), fresh.getUpdatedAt());
-        cgeg.getBean(OrderRepository.class).save(received);
-        return received;
+    /**
+     * Saves a client-side order through the real silence path: {@link RemoteRoutedOrderIntake} with a
+     * leg-A gateway that is silent (transient failure). The order stays RECEIVED and, per "silence is never
+     * terminal", must already carry its routing id so a later leg-B outcome can find it.
+     */
+    private MoneyMarketOrder intakeOrderWhileLegAIsSilent() {
+        LegalEntityCode client = new LegalEntityCode(OWN_LE);
+        LegalEntityCode hub = new LegalEntityCode("LOC");
+        InstitutionRepository institutions = cgeg.getBean(InstitutionRepository.class);
+        ClientEnablementRepository enablements = cgeg.getBean(ClientEnablementRepository.class);
+        OrderRepository orders = cgeg.getBean(OrderRepository.class);
+
+        Institution onboarded = institutions.save(Institution.onboardFromGrant(
+                "E2E-SILENT-" + RUN, "E2E Bank", new HubInstitutionLink(hub, "HUB-E2E-" + RUN), client,
+                CounterpartyAccounts.of("CGD-E2E-T", "CGD-E2E-OC")));
+        enablements.save(client, new ClientEnablement(onboarded.getInstitutionCode(), "EUR", Set.of(Tenor._3M), Set.of()));
+
+        RemoteRoutedOrderIntake intake = new RemoteRoutedOrderIntake(
+                (clientLe, clientPortfolio, hubLe) -> Optional.of(new PortfolioNumber("LOC-E2E-001")),
+                request -> {
+                    throw new RemoteRoutingTransientFailureException("leg A silent");
+                },
+                institutions, enablements, orders, cgeg.getBean(Clock.class));
+
+        IntakeUseCase.Result result = intake.completeIntake(
+                new ReceiveOrderCommand(
+                        new ExternalOrderReference("E2E-DLQ-" + RUN),
+                        client,
+                        OrderType.TERM,
+                        OrderOperation.SUBSCRIPTION,
+                        new PortfolioNumber("CGD-PM-E2E"),
+                        "EUR",
+                        new BigDecimal("1000000"),
+                        LocalDate.now().plusDays(2),
+                        null,
+                        Tenor._3M,
+                        null,
+                        null,
+                        onboarded.getInstitutionCode()),
+                LegalEntity.tradingClient(client, new OrganisationCode("CGEG"), LegalEntity.tradingHub(hub, new OrganisationCode("LODH"))));
+
+        assertThat(result.status()).as("silent leg A leaves the order RECEIVED").isEqualTo(OrderStatus.RECEIVED);
+        return orders.findById(result.orderId()).orElseThrow();
     }
 
     private static String outcomeJson(String outcomeType, UUID routingId, String variantFields) {

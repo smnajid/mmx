@@ -125,6 +125,10 @@ public final class RemoteRoutedOrderIntake {
                         command.sourceContractNumber(),
                         clientCounterpartyAccount);
 
+        // Carry the routing id before leg A is sent: if leg A is silent the order stays RECEIVED, yet a
+        // later leg-B outcome must still find it by routing id (silence is never terminal).
+        clientOrder.assignRoutingId(routingId);
+
         RemoteRoutingResponse response;
         try {
             response = remoteRoutingGateway.route(request);

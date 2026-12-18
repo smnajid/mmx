@@ -264,6 +264,21 @@ public class MoneyMarketOrder {
 
     // ── Routing lifecycle (client-side) ─────────────────────────────────────
 
+    /**
+     * Carry the routing id from the moment the order is routed out, before leg A is sent, without a status
+     * change. Spec: {@code order-routing} — silence is never terminal: if leg A is silent the order stays
+     * {@code RECEIVED} yet a later leg-B outcome must still find it by routing id. Idempotent for the same
+     * id; a different id is refused.
+     */
+    public void assignRoutingId(RoutingId linkRoutingId) {
+        Objects.requireNonNull(linkRoutingId, "routingId must not be null");
+        if (this.routingId != null && !this.routingId.equals(linkRoutingId)) {
+            throw new IllegalStateException(
+                    "order already carries routingId " + this.routingId + "; refusing " + linkRoutingId);
+        }
+        this.routingId = linkRoutingId;
+    }
+
     public void markRouted(RoutingId linkRoutingId, Instant now) {
         Objects.requireNonNull(linkRoutingId, "routingId must not be null");
         this.status = this.status.transitionTo(OrderStatus.ROUTED, OrderLifecycleKind.ROUTED_CLIENT);

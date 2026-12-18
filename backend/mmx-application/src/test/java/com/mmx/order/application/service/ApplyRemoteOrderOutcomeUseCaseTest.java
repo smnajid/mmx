@@ -88,6 +88,20 @@ class ApplyRemoteOrderOutcomeUseCaseTest {
     }
 
     @Test
+    void accepted_onReceivedCarryingItsRoutingId_closesToRouted_legAWasSilent() {
+        MoneyMarketOrder client = receivedSubscriptionClient();
+        client.assignRoutingId(ROUTING_ID);
+        stubClient(ROUTING_ID, client);
+        when(orderRepository.save(any())).then(returnsFirstArg());
+
+        subject.apply(new RemoteOrderOutcome.Accepted(CLIENT_LE, ROUTING_ID, FIXED_NOW));
+
+        assertThat(client.getStatus()).isEqualTo(OrderStatus.ROUTED);
+        assertThat(client.getRoutingId()).isEqualTo(ROUTING_ID);
+        verify(orderRepository).save(client);
+    }
+
+    @Test
     void accepted_onAlreadyRouted_isNoOpAck_doesNotSave() {
         // Leg A delivered the accept first; leg-B ACCEPTED is benign redundancy (offset advances).
         MoneyMarketOrder client = routedSubscriptionClient();
@@ -230,6 +244,19 @@ class ApplyRemoteOrderOutcomeUseCaseTest {
         assertThat(client.getStatus()).isEqualTo(OrderStatus.REJECTED);
         assertThat(client.getRejectionReason()).isEqualTo("Trader declined");
         assertThat(client.getRejectionOrigin()).isEqualTo(RejectionOrigin.TRADER);
+        verify(orderRepository).save(client);
+    }
+
+    @Test
+    void rejected_onReceivedCarryingItsRoutingId_appliesAndSaves_legAWasSilent() {
+        MoneyMarketOrder client = receivedSubscriptionClient();
+        client.assignRoutingId(ROUTING_ID);
+        stubClient(ROUTING_ID, client);
+        when(orderRepository.save(any())).then(returnsFirstArg());
+
+        subject.apply(new RemoteOrderOutcome.Rejected(CLIENT_LE, ROUTING_ID, "Trader declined", FIXED_NOW));
+
+        assertThat(client.getStatus()).isEqualTo(OrderStatus.REJECTED);
         verify(orderRepository).save(client);
     }
 
