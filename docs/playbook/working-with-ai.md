@@ -218,8 +218,9 @@ proof, triage, ship.
 
 - **Rule.** The main session hands spec, code, docs, review and proof to subagents. It keeps the
   conversation with the user, and asks only for real decisions: a dirty working tree, spec
-  approval, commits, environment restarts, which review findings to fix, scope changes. It
-  decides everything else itself and writes the decision in the log.
+  approval, environment restarts, scope and product decisions, and the push. It decides
+  everything else itself (from implementation on, that includes local commits and which review
+  findings to fix, by a written policy) and writes the decision in the log.
 - **Why.** Only the main session can talk to the user between phases. Keeping file dumps out of
   its context leaves room for judgment.
 
@@ -275,7 +276,7 @@ proof, triage, ship.
 
 - **Rule.** When one side owns many tasks (in MMX, more than about 12, or more than three
   layers), split them by layer and run the batches one after the other. Each batch gets a fresh
-  agent, briefed with a summary of the previous batch. Offer a commit between batches.
+  agent, briefed with a summary of the previous batch. Commit each accepted batch locally.
 - **Why.** One agent context can't hold a large change well. Fresh contexts plus a summary can.
 
 ### 4.7 A log file for resuming
@@ -319,8 +320,8 @@ proof, triage, ship.
 ### 4.11 Read the risky spots yourself before approving
 
 - **Rule.** Before the push question, the orchestrator lists 2–4 places to read yourself (a
-  `file:line` or a design decision, each with one line of reason), chosen from review findings,
-  design deviations and TDD waivers.
+  `file:line` or a design decision, each with one line of reason), chosen from the review fixes
+  made without asking, review findings left unfixed, design deviations and TDD waivers.
 - **Why.** Green checks build trust you haven't earned. If you couldn't explain the change in two
   minutes without the PR body, you have comprehension debt, and it grows with every change.
 - **In MMX.** "Read these first" in phase P8. It is a list, not an extra gate.
@@ -371,11 +372,16 @@ proof, triage, ship.
 
 ### 5.3 A human approves anything hard to undo
 
-- **Rule.** Restarting shared environments, committing, pushing, opening PRs and publishing
-  evidence each need an explicit "yes". Before asking, show exactly what will happen (the files,
-  the full commit message). Agents stop only processes they started themselves.
-- **In MMX.** Rules 3 and 6 of the orchestrate skill. Phase P8 warns that proof evidence becomes
-  public with the PR.
+- **Rule.** Approval scales with how hard an action is to undo. Restarting shared environments,
+  pushing, opening PRs and publishing evidence each need an explicit "yes"; before asking, show
+  exactly what will happen. A local commit on a feature branch is cheap to undo, so once the spec
+  is approved the agent commits on its own and reports each commit, with its files and TDD
+  waivers, in the progress line and again before the push. Agents stop only processes they
+  started themselves.
+- **Why.** A gate on every reversible step trains the human to answer "yes" without reading, and
+  that habit then reaches the gates that matter. Keep few gates, on the irreversible steps.
+- **In MMX.** Rules 3 and 6 of the orchestrate skill. Phase P8 lists the commits made without
+  asking, and warns that proof evidence becomes public with the PR.
 
 ---
 
@@ -392,13 +398,20 @@ proof, triage, ship.
   diff, held against the spec, find what the builders got used to.
 - **In MMX.** `.claude/agents/independent-reviewer.md`.
 
-### 6.2 Check the findings before showing them
+### 6.2 Check the findings, then fix them by policy
 
-- **Rule.** For every blocker or major finding, the orchestrator reads the cited code and spec and
-  marks the finding as verified, false positive (with the reason), or unclear. Then the human
-  chooses what to fix.
-- **Why.** Reviewers produce false positives too. Passing them on unchecked wastes the human's
-  attention.
+- **Rule.** For every finding, the orchestrator reads the cited code and spec and marks it as
+  verified, false positive (with the reason), or unclear. Then a written policy decides, with no
+  question: blockers and majors are fixed (an unclear one only after a failing test reproduces
+  it); minors are fixed only when the fix is small (one or two files, about 20 lines, no
+  contract, migration or spec change); false positives are logged. One fix round, no second
+  review. Only a fix that would change the spec or a contract goes to the human. Every fix made
+  and every finding left goes into the "read these first" list and the PR.
+- **Why.** Reviewers produce false positives too, so nothing is fixed unchecked. Asking "which
+  ones?" about findings a policy can settle spends the human's attention on the easy calls; a
+  failing test is cheaper proof than a debate; one round stops review and fix from looping.
+- **Adapt.** Write the policy against your reviewer's own severity scale, and keep a "small fix"
+  limit you could check from the diff.
 
 ### 6.3 Prove the main scenarios on the running app
 
