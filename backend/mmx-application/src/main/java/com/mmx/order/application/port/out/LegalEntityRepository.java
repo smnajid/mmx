@@ -13,5 +13,8 @@ public interface LegalEntityRepository {
 
     List<LegalEntity> findByOrganisationCode(OrganisationCode organisationCode);
 
+    /** TradingClients connected to the given hub, any Organisation, ordered by code ascending. */
+    List<LegalEntity> findTradingClientsOfHub(LegalEntityCode hubCode);
+
     boolean belongsToOrganisation(LegalEntityCode code, OrganisationCode organisationCode);
 }

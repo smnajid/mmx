@@ -103,6 +103,11 @@ class ReferenceDataOwnershipGuardTest {
         }
 
         @Override
+        public List<LegalEntity> findTradingClientsOfHub(LegalEntityCode hubCode) {
+            return List.of();
+        }
+
+        @Override
         public boolean belongsToOrganisation(LegalEntityCode code, OrganisationCode organisationCode) {
             return true;
         }

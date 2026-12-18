@@ -3,6 +3,7 @@ package com.mmx.order.application.port.in;
 import com.mmx.order.application.port.in.ScopeContext;
 import com.mmx.order.domain.model.DelegatedInstitutionGrant;
 import com.mmx.order.domain.model.DelegatedGrantKey;
+import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.NoticePeriod;
 import com.mmx.order.domain.model.Tenor;
@@ -18,6 +19,9 @@ public interface ManageDelegatedGrantsUseCase {
     List<DelegatedInstitutionGrant> listClientGrants(ScopeContext scope);
 
     DelegatedInstitutionGrant getByKey(DelegatedGrantKey key, ScopeContext scope);
+
+    /** TradingClients of the scope's hub (cross-Organisation included), ordered by code; Trader only. */
+    List<LegalEntity> listTradingClients(ScopeContext scope);
 
     DelegatedInstitutionGrant createGrant(CreateGrantCommand command);
 

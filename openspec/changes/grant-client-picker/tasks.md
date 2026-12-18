@@ -33,7 +33,7 @@ Each "Write failing …" task names its scoped command. The "Implement … until
 
 ## 2. Hub TradingClients list and create rule — [backend/application]
 
-- [ ] 2.1 [backend/application] Write failing cases in `ManageDelegatedGrantsServiceTest` (`@Tag("fast")`). Build the service with an `InMemoryLegalEntityRepository` seeded in `setUp` with:
+- [x] 2.1 [backend/application] Write failing cases in `ManageDelegatedGrantsServiceTest` (`@Tag("fast")`). Build the service with an `InMemoryLegalEntityRepository` seeded in `setUp` with:
   - hub `LOC`/`LODH`;
   - `PAR`/`LODH` → `LOC`;
   - `CGD`/`CGEG` → `LOC`;
@@ -47,7 +47,7 @@ Each "Write failing …" task names its scoped command. The "Implement … until
   - with a grant `(BNP, XYZ, EUR)` pre-seeded in the fake grant repository (`XYZ` unregistered), `updateGrant`, `deactivateGrant` and `reactivateGrant` all succeed.
 
   Red is a compile failure or assertion failure. Command: `cd backend && mvn test -pl mmx-application -Dtest=ManageDelegatedGrantsServiceTest`
-- [ ] 2.2 [backend/application] Implement until green (design D2/D3):
+- [x] 2.2 [backend/application] Implement until green (design D2/D3):
   - add `List<LegalEntity> findTradingClientsOfHub(LegalEntityCode hubCode)` to `port/out/LegalEntityRepository`: ordered by code, no Organisation filter;
   - implement it in `support/InMemoryLegalEntityRepository` (filter on `TradingClientRole.connectedHubCode()`, sort by code) and in the private fake in `ReferenceDataOwnershipGuardTest`;
   - add `List<LegalEntity> listTradingClients(ScopeContext)` to `port/in/ManageDelegatedGrantsUseCase`;

@@ -4,8 +4,10 @@ import com.mmx.order.application.port.out.LegalEntityRepository;
 import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.OrganisationCode;
+import com.mmx.order.domain.model.TradingClientRole;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,14 @@ public final class InMemoryLegalEntityRepository implements LegalEntityRepositor
     @Override
     public List<LegalEntity> findByOrganisationCode(OrganisationCode organisationCode) {
         return new ArrayList<>(store.values());
+    }
+
+    @Override
+    public List<LegalEntity> findTradingClientsOfHub(LegalEntityCode hubCode) {
+        return store.values().stream()
+                .filter(e -> e.getRole() instanceof TradingClientRole role && role.connectedHubCode().equals(hubCode))
+                .sorted(Comparator.comparing(e -> e.getCode().value()))
+                .toList();
     }
 
     @Override
