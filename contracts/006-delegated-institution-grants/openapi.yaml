@@ -11,8 +11,11 @@ info:
     All operations require header `X-User-Id` (umbrella identity) and an active
     `(LegalEntity, role)` scope. Grant CRUD is **Trader-only on the TradingHub**: the active scope's
     LegalEntity is the granting hub, and the role MUST be `Trader`. A `ClientRepresentative` receives
-    `403` on every operation below. The hub institution MUST be active, and the enabled tenor/notice
-    sets MUST be subsets of the hub's managed-currency enabled sets for the currency.
+    `403` on every operation below, including `GET /api/v1/settings/delegated-grants/trading-clients`.
+    The hub institution MUST be active, and the enabled tenor/notice sets MUST be subsets of the hub's
+    managed-currency enabled sets for the currency. On create, `clientLegalEntityCode` MUST be a
+    TradingClient of the active hub (cross-Organisation clients included), else `400 VALIDATION_ERROR`;
+    this is checked at create only, not on get, update, deactivate or reactivate.
   version: 1.0.0
 
 servers:
@@ -49,8 +52,10 @@ paths:
       description: |
         Delegates a hub native institution to a TradingClient for a currency with an enabled subset
         of tenors/notice periods. The hub institution MUST be active; the enabled sets MUST be subsets
-        of the hub's managed-currency enabled sets. Trader-only; prospective (does not alter
-        already-routed or executed orders).
+        of the hub's managed-currency enabled sets. `clientLegalEntityCode` MUST be a TradingClient of
+        the active hub (cross-Organisation clients included; see `listHubTradingClients`), else
+        `400 VALIDATION_ERROR`. This membership is checked at create only. Trader-only; prospective
+        (does not alter already-routed or executed orders).
       operationId: createDelegatedGrant
       parameters:
         - $ref: "#/components/parameters/UserIdHeader"
@@ -73,6 +78,30 @@ paths:
           $ref: "#/components/responses/ForbiddenError"
         "409":
           $ref: "#/components/responses/ConflictError"
+
+  /api/v1/settings/delegated-grants/trading-clients:
+    get:
+      tags: [DelegatedGrants]
+      summary: List the active hub's TradingClients
+      description: |
+        Returns the TradingClients whose connected hub is the active scope's TradingHub, including
+        TradingClients of another Organisation, ordered by `legalEntityCode` ascending. May be empty.
+        These are exactly the `clientLegalEntityCode` values `createDelegatedGrant` accepts.
+        **Trader-only**; a ClientRepresentative receives `403`.
+      operationId: listHubTradingClients
+      parameters:
+        - $ref: "#/components/parameters/UserIdHeader"
+      responses:
+        "200":
+          description: TradingClients of the active hub (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TradingClientResponse"
+        "403":
+          $ref: "#/components/responses/ForbiddenError"
 
   /api/v1/settings/delegated-grants/client:
     get:
@@ -237,7 +266,7 @@ components:
 
   responses:
     ValidationError:
-      description: Validation error (e.g. unknown/inactive hub institution, subset violation, invalid codes)
+      description: Validation error (e.g. unknown/inactive hub institution, subset violation, invalid codes, or on create a client that is not a TradingClient of the active hub)
       content:
         application/json:
           schema:
@@ -305,6 +334,20 @@ components:
           minItems: 0
         active:
           type: boolean
+
+    TradingClientResponse:
+      type: object
+      required:
+        - legalEntityCode
+        - organisationCode
+      properties:
+        legalEntityCode:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        organisationCode:
+          type: string
+          minLength: 4
+          maxLength: 4
 
     CreateDelegatedGrantRequest:
       type: object

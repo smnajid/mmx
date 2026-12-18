@@ -6,10 +6,12 @@ active `(LegalEntity, role)` scope.
 ## Authorisation & scope
 
 Grant CRUD is **Trader-only on the TradingHub**. The caller's active scope MUST be `(hubLegalEntity, Trader)`;
-the active scope's LegalEntity is the granting hub. A `ClientRepresentative` receives `403` on hub grant CRUD.
+the active scope's LegalEntity is the granting hub. A `ClientRepresentative` receives `403` on hub grant CRUD
+and on `GET /api/v1/settings/delegated-grants/trading-clients` (Trader-only, like hub grant CRUD).
 `GET /api/v1/settings/delegated-grants/client` is **ClientRepresentative-only** on a TradingClient: lists active
 grants for the caller's client `LegalEntityCode`. The hub institution referenced by a grant MUST be active, and
 `enabledTenors` / `enabledNoticePeriods` MUST be subsets of the hub's managed-currency enabled sets for the currency.
+On create, `clientLegalEntityCode` MUST be a TradingClient of the active hub (cross-Organisation clients included).
 
 **`503 Service Unavailable`** (`GET /api/v1/settings/delegated-grants/client`): on a TradingClient deployment whose hub is remote, a failed read of the client's grants from the hub (hub unreachable, timeout, credential rejected, or non-success response) returns `503` with body `{error: HUB_REFERENCE_DATA_UNAVAILABLE, message}`, never an empty list.
 
@@ -19,6 +21,7 @@ grants for the caller's client `LegalEntityCode`. The hub institution referenced
 |--------|------|-------------|
 | GET | `/api/v1/settings/delegated-grants` | List grants for the active hub (may be empty) |
 | GET | `/api/v1/settings/delegated-grants/client` | List active grants for the active TradingClient (ClientRepresentative only) |
+| GET | `/api/v1/settings/delegated-grants/trading-clients` | List the active hub's TradingClients (cross-Organisation included, ordered by `legalEntityCode`; Trader only) |
 | POST | `/api/v1/settings/delegated-grants` | Create a grant (key `hubInstitutionCode` + `clientLegalEntityCode` + `currency`) |
 | GET | `/api/v1/settings/delegated-grants/{hubInstitutionCode}/{clientLegalEntityCode}/{currency}` | Get a grant by key |
 | PATCH | `/api/v1/settings/delegated-grants/{hubInstitutionCode}/{clientLegalEntityCode}/{currency}` | Update enabled tenors/notice periods |
@@ -31,7 +34,22 @@ grants for the caller's client `LegalEntityCode`. The hub institution referenced
 - `enabledTenors`: subset of `1W`, `2W`, `1M`, `3M`, `6M`, `1Y`
 - `enabledNoticePeriods`: subset of `24H`, `48H`
 
+## TradingClientResponse
+
+Returned by `GET /api/v1/settings/delegated-grants/trading-clients` (`operationId: listHubTradingClients`), an array
+ordered by `legalEntityCode` ascending that may be empty. It lists the TradingClients whose connected hub is the active
+scope's TradingHub, including TradingClients of another Organisation, and is exactly the set of `clientLegalEntityCode`
+values `POST /api/v1/settings/delegated-grants` accepts.
+
+- `legalEntityCode` (`^[A-Z]{3}$`)
+- `organisationCode` (4 characters): the Organisation the TradingClient belongs to
+
 ## Semantics
+
+- **Client membership**: at create, `clientLegalEntityCode` MUST be one of the active hub's TradingClients
+  (cross-Organisation included); otherwise `400 VALIDATION_ERROR`. This is checked at create only: get, update,
+  deactivate and reactivate do not re-check it, so a grant whose client later stops being a hub TradingClient
+  stays manageable.
 
 - **Key**: `(hubInstitutionCode, clientLegalEntityCode, currency)`; one grant per tuple.
 - **Independent of hub intake enablement**: a grant MAY enable a tenor/notice the hub keeps off for
@@ -53,5 +71,5 @@ grants for the caller's client `LegalEntityCode`. The hub institution referenced
 
 ## Error codes
 
-`VALIDATION_ERROR` (unknown/inactive hub institution, subset violation, invalid codes),
+`VALIDATION_ERROR` (unknown/inactive hub institution, subset violation, invalid codes, client is not a TradingClient of the active hub on create),
 `GRANT_NOT_FOUND`, `DUPLICATE_GRANT`, `UNAUTHORIZED` (caller is not a Trader on the TradingHub).
