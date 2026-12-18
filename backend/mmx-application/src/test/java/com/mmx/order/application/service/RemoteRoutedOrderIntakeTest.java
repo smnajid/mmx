@@ -28,6 +28,7 @@ import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.OrganisationCode;
 import com.mmx.order.domain.model.PortfolioNumber;
 import com.mmx.order.domain.model.RejectionOrigin;
+import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -189,6 +190,34 @@ class RemoteRoutedOrderIntakeTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.RECEIVED);
         assertThat(result.newlyCreated()).isTrue();
+    }
+
+    @Test
+    void gatewayCircuitOpenException_savesReceivedOrderCarryingItsRoutingId_soLegBCanFindIt() {
+        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
+                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
+        when(remoteRoutingGateway.route(any()))
+                .thenThrow(new RemoteRoutingCircuitOpenException("circuit open"));
+
+        subject.completeIntake(termCommand(), cgdClient());
+
+        MoneyMarketOrder saved = savedOrder();
+        assertThat(saved.getStatus()).isEqualTo(OrderStatus.RECEIVED);
+        assertThat(saved.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(saved.getId()));
+    }
+
+    @Test
+    void gatewayTransientFailureException_savesReceivedOrderCarryingItsRoutingId_soLegBCanFindIt() {
+        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
+                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
+        when(remoteRoutingGateway.route(any()))
+                .thenThrow(new RemoteRoutingTransientFailureException("transient"));
+
+        subject.completeIntake(termCommand(), cgdClient());
+
+        MoneyMarketOrder saved = savedOrder();
+        assertThat(saved.getStatus()).isEqualTo(OrderStatus.RECEIVED);
+        assertThat(saved.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(saved.getId()));
     }
 
     @Test
