@@ -210,8 +210,13 @@ Angular, PostgreSQL, Kafka) is the worked example.
 - **In MMX.** `.scratch/architecture-deepening/PRD.md`: routed intake re-implemented about 70% of
   normal intake across two services and a controller, and one lifecycle validation never ran on
   the routing path. That was a real bug hidden by the duplication. During delivery, the
-  orchestrator logs out-of-scope friction as "Architecture candidate: …" and suggests an
-  architecture pass at the end.
+  orchestrator logs out-of-scope friction as an architecture candidate, tagged risk or tidiness.
+  At the end it files each candidate in `.scratch/architecture-deepening/candidates/`. The
+  next change's spec author lists the candidates on the modules it touches, so you see them at
+  spec approval. Risk candidates get a decision at once: fix next, later, or accept with a reason.
+- **Why a backlog needs a reader.** A list nobody reads is a slower way to lose it. Have the
+  backlog read automatically where it matters (the next change to those modules), and don't let
+  risks wait in it: decide them when they are found.
 - **Adapt.** Point the architecture pass at hot spots in `git log`, not at the whole codebase.
 
 ---

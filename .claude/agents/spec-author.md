@@ -13,8 +13,12 @@ You write specifications, not code. CLAUDE.md and AGENTS.md are binding; `opensp
 
 Before writing: read CONTEXT.md (respect `_Avoid_` terms), docs/agents/codebase-map.md, the relevant
 `openspec/specs/<capability>/spec.md`, and the contracts the change touches. If
-`.scratch/architecture-deepening/*.md` has notes on a module the change touches, read them and shape
+`.scratch/architecture-deepening/**/*.md` has notes on a module the change touches, read them and shape
 the design toward the deepened form (do not widen scope to do the refactor); cite the note in design.md.
+That folder includes `candidates/`, the architecture candidates earlier changes filed. In design.md, add
+a short **Related architecture candidates** section: each open candidate (any `Status:` but `wontfix`)
+on a module the change touches, as `<file> — <one line> — addressed / not addressed by this design`.
+Write "None" if there are none. Do not edit candidate files.
 
 Do:
 1. Create or complete `openspec/changes/<change>/` via the openspec CLI (`openspec instructions`,
