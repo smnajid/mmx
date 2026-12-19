@@ -115,7 +115,7 @@ Each "Write failing …" task names its scoped command. The "Implement … until
   - **Red (before 5.2):** `cd frontend && npm run check:hardcoded-codes`. The self-test passes, then the scan exits 1 naming `src/app/features/delegated-grants/delegated-grants-form.component.ts:22`, and only that file.
   - **Green (after 5.2):** the same command exits 0.
   - **Docs:** add one line about the gate to Serena `mem:frontend/core` (test workflow change).
-- [ ] 6.4 [docs] Put the escape line from design.md *Escape class* under "Not proven / watch out" in the PR body: `Escape class: spec gap (+ weak form test); 2nd escape of "UI hard-codes reference data the server owns" (1st: 2026-12-12) → remedy: gate check:hardcoded-codes in pretest (CI frontend job), reviewer checklist line, lessons-learned entry; …`.
+- [x] 6.4 [docs] Put the escape line from design.md *Escape class* under "Not proven / watch out" in the PR body: `Escape class: spec gap (+ weak form test); 2nd escape of "UI hard-codes reference data the server owns" (1st: 2026-12-12) → remedy: gate check:hardcoded-codes in pretest (CI frontend job), reviewer checklist line, lessons-learned entry; …`.
 
 ## 7. Final verification
 
