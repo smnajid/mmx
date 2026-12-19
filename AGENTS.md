@@ -19,7 +19,7 @@ A bug **escaped** if it was found after merge: on main's CI, on the running stac
 
 1. **Reproduce** with a failing test at the narrowest layer (TDD above), then **fix**.
 2. **Name the escape class**: the line of defence that should have caught it — spec gap (no scenario), test gap (missing case or wrong layer), weak test (passes whatever the code does), review miss, missing gate, environment difference (e.g. stale running stack), or agent-instruction gap (a gotcha nobody wrote down).
-3. **Remedy the class, not the instance**, cheapest first: a gotcha line, a reviewer checklist item, a property-based test. Add a new gate only if the class repeats (`docs/playbook/engineering-practices.md` §6.4).
+3. **Remedy the class, not the instance**, cheapest first: a gotcha line, a reviewer checklist item, a property-based test. Add a new gate only if the class repeats (`docs/playbook/engineering-practices.md` §6.4). A lessons-learned entry (step 4) records the escape but is never the remedy: agents do not read it while working.
 4. Write `Escape class: … → remedy: …` in the PR under "Not proven / watch out". If the lesson is general, add a dated entry to `docs/playbook/lessons-learned.md` (What happened / Fix / Rule).
 
 ## Test feedback loop
