@@ -7,6 +7,24 @@ into the practice files and keep the story here.
 
 ---
 
+### 2026-12-19: Every red was a compile error, so no test had been seen catching a bug
+
+- **What happened.** In grant-client-picker, each new backend test was "red first", but only
+  because the new method or constructor argument didn't exist yet. No assertion had ever failed.
+  Agent reports and commit notes recorded this, and nobody flagged it until a side agent did.
+  This mattered here because the escape being fixed was partly a weak test. A mutation check then
+  broke each new behaviour on purpose: the create rule removed, the role filter dropped, ordering
+  reversed, mapper fields swapped, the Trader check removed, and on the frontend the picker
+  hard-coded and the default restored. One test had to be strengthened first: no seeded hub row
+  had a connected hub, so dropping the role filter would have passed it unnoticed.
+- **Fix.** The persistence test got a decoy hub row connected to the same hub. Then all nine
+  mutations went red on assertions, were reverted, and the result went into the commit body.
+- **Rule.** A compile failure is not "failing for the right reason". When the only red a test
+  has shown is a compile error, break the behaviour it covers and watch an assertion fail before
+  trusting it. Do this especially for the test that locks the fix of an escaped bug.
+  ([engineering §4.1](engineering-practices.md#41-red-first-and-keep-the-evidence),
+  [§6.5](engineering-practices.md#65-fix-the-escape-not-just-the-bug))
+
 ### 2026-12-19: A reset script treated the symptom for months; a tool's exit 0 hid a no-op
 
 - **What happened.** The local Redpanda kept going unhealthy with `_schemas ... offset_out_of_range`,
