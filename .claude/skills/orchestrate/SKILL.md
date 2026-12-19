@@ -128,7 +128,8 @@ Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migratio
   them one after another (Maven stays single-writer). Each batch is a fresh spawn briefed with the prior
   batch's report summary. Commit each accepted batch (rule 6). Same for frontend if it is large.
 - On each report: check evidence (files exist, "Red evidence" present and plausible for every test
-  claimed red; a missing one counts as a TDD waiver), tick the tasks, log decisions/deviations/waivers,
+  claimed red; a missing one counts as a TDD waiver, and so does a compile-error-only red unless a
+  mutation check shows an assertion failing), tick the tasks, log decisions/deviations/waivers,
   tell the user.
 - A spec↔contract or spec↔design gap reported mid-run: decide if it is mechanical (route the fix by
   SendMessage to the running agent) or a product decision (ask the user first). Log it. Contract
