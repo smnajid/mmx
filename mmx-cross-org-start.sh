@@ -74,6 +74,7 @@ until docker inspect --format='{{.State.Health.Status}}' mmx-postgres 2>/dev/nul
 log "Postgres is healthy."
 until docker inspect --format='{{.State.Health.Status}}' mmx-redpanda 2>/dev/null | grep -q healthy; do sleep 3; done
 log "Redpanda and Schema Registry are healthy."
+"$SCRIPT_DIR/scripts/enable-topic-auto-create.sh"
 
 # ── 1.5 Schemas, topics, CGEG database ────────────────────────────────────────
 log "Registering schemas in Redpanda Schema Registry..."

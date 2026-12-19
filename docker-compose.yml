@@ -37,6 +37,11 @@ services:
       - --advertise-rpc-addr redpanda:33145
       - --mode dev-container
       - --smp 1
+      # Auto-create off while a fresh volume first starts, so the Schema Registry creates _schemas itself
+      # (compact). Otherwise auto-create wins the race and _schemas gets delete + 7-day retention, which
+      # breaks the registry a week later. Only read on first start; scripts/enable-topic-auto-create.sh
+      # switches auto-create back on (MMX relies on it, e.g. mmx.institution.{legalEntityCode}).
+      - --set redpanda.auto_create_topics_enabled=false
     ports:
       - "19092:19092"
       - "18081:18081"
