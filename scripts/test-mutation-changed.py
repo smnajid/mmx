@@ -2,7 +2,10 @@
 """Table test for mutation-changed.py. Run: python3 scripts/test-mutation-changed.py"""
 import importlib.util
 import pathlib
+import sys
 import unittest
+
+sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 
 _spec = importlib.util.spec_from_file_location(
     "mutation_changed", pathlib.Path(__file__).with_name("mutation-changed.py"))
