@@ -258,7 +258,8 @@ class ManageDelegatedGrantsServiceTest {
                                             EnumSet.of(Tenor._1M),
                                             EnumSet.noneOf(NoticePeriod.class))))
                     .as(code)
-                    .isInstanceOf(InvalidDelegatedGrantException.class);
+                    .isInstanceOf(InvalidDelegatedGrantException.class)
+                    .hasMessage("clientLegalEntityCode " + code + " is not a TradingClient of TradingHub LOC");
         }
 
         assertThat(grantRepository.all()).isEmpty();

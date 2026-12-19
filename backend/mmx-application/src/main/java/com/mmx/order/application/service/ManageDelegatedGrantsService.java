@@ -71,7 +71,10 @@ public final class ManageDelegatedGrantsService implements ManageDelegatedGrants
         if (listTradingClients(scope).stream()
                 .noneMatch(client -> client.getCode().equals(command.clientLegalEntityCode()))) {
             throw new InvalidDelegatedGrantException(
-                    "Client " + command.clientLegalEntityCode() + " is not a TradingClient of this hub");
+                    "clientLegalEntityCode "
+                            + command.clientLegalEntityCode()
+                            + " is not a TradingClient of TradingHub "
+                            + scope.legalEntityCode());
         }
         DelegatedGrantKey key =
                 new DelegatedGrantKey(

@@ -114,6 +114,8 @@ class DelegatedGrantsRestApiIntegrationTest extends SharedPostgresTestBase {
 
         assertThat(created.statusCode()).isEqualTo(400);
         assertThat(objectMapper.readTree(created.body()).path("error").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(objectMapper.readTree(created.body()).path("message").asText())
+                .isEqualTo("clientLegalEntityCode SIN is not a TradingClient of TradingHub LOC");
         HttpResponse<String> fetched =
                 get(
                         "/api/v1/settings/delegated-grants/" + RestTestInstitutions.BANKCO_CODE + "/SIN/EUR",

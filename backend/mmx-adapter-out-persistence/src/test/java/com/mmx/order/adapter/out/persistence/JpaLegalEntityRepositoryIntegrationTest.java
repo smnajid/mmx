@@ -27,34 +27,41 @@ class JpaLegalEntityRepositoryIntegrationTest {
     JpaLegalEntityRepository repository;
 
     /**
-     * Persistence test migrations stop before V26, so this test owns the cross-Organisation client (CGD@CGEG)
-     * and a second hub with its client; it removes them afterwards. LOC and PAR come from V18.
+     * Persistence test migrations stop before V26, so this test owns the cross-Organisation client (CGD@CGEG),
+     * a second hub (ZRH) with its client (GVA) in a second Organisation, and a decoy TRADING_HUB row (DEC)
+     * whose connected_hub_code is LOC, so the role predicate is exercised; it removes them afterwards.
+     * LOC and PAR come from V18.
      */
     @BeforeEach
     void setUp() {
         repository = new JpaLegalEntityRepository(springData, mapper);
         cleanUp();
         jdbc.update("INSERT INTO organisation (code) VALUES ('CGEG')");
+        jdbc.update("INSERT INTO organisation (code) VALUES ('ZRHO')");
         jdbc.update(
                 "INSERT INTO legal_entity (code, organisation_code, role, connected_hub_code)"
                         + " VALUES ('CGD', 'CGEG', 'TRADING_CLIENT', 'LOC')");
         jdbc.update(
                 "INSERT INTO legal_entity (code, organisation_code, role, connected_hub_code)"
-                        + " VALUES ('ZRH', 'LODH', 'TRADING_HUB', NULL)");
+                        + " VALUES ('DEC', 'LODH', 'TRADING_HUB', 'LOC')");
         jdbc.update(
                 "INSERT INTO legal_entity (code, organisation_code, role, connected_hub_code)"
-                        + " VALUES ('GVA', 'LODH', 'TRADING_CLIENT', 'ZRH')");
+                        + " VALUES ('ZRH', 'ZRHO', 'TRADING_HUB', NULL)");
+        jdbc.update(
+                "INSERT INTO legal_entity (code, organisation_code, role, connected_hub_code)"
+                        + " VALUES ('GVA', 'ZRHO', 'TRADING_CLIENT', 'ZRH')");
     }
 
+    /** Children (rows referencing a hub) first, then the hub, then the Organisations. */
     @AfterEach
     void cleanUp() {
-        jdbc.update("DELETE FROM legal_entity WHERE code IN ('GVA', 'CGD')");
+        jdbc.update("DELETE FROM legal_entity WHERE code IN ('GVA', 'CGD', 'DEC')");
         jdbc.update("DELETE FROM legal_entity WHERE code = 'ZRH'");
-        jdbc.update("DELETE FROM organisation WHERE code = 'CGEG'");
+        jdbc.update("DELETE FROM organisation WHERE code IN ('CGEG', 'ZRHO')");
     }
 
     @Test
-    void findTradingClientsOfHub_returnsOnlyThatHubsClients_crossOrgIncluded_orderedByCode() {
+    void findTradingClientsOfHub_returnsOnlyThatHubsClients_crossOrgIncluded_orderedByCode_excludingHubRows() {
         assertThat(repository.findTradingClientsOfHub(new LegalEntityCode("LOC")))
                 .extracting(e -> e.getCode().value(), e -> e.getOrganisationCode().value())
                 .containsExactly(

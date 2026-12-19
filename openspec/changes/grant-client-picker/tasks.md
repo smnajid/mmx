@@ -122,7 +122,7 @@ Each "Write failing …" task names its scoped command. The "Implement … until
 - [ ] 7.1 Run full `cd backend && mvn test` — all modules green
 - [x] 7.2 Run `npm run test` in `frontend/` — green
 - [x] 7.3 Run `cd frontend && npm run verify:contracts` and `openspec validate --all --strict` — both green. Re-read `openapi.yaml` against `api-v1.md` for contract 006.
-- [ ] 7.4 Manual check on the running LODH stack (`./mmx-cross-org-start.sh --frontend`, or the `run-mmx` skill):
+- [x] 7.4 Manual check on the running LODH stack (`./mmx-cross-org-start.sh --frontend`, or the `run-mmx` skill):
   - As `demo-trader` scoped to `LOC`·Trader, `http://localhost:4200/settings/delegated-grants/new` offers "Client legal entity" `CGD — CGEG` and `PAR — LODH`, with nothing pre-selected and no `SIN`.
   - Creating a grant for `CGD` succeeds.
   - `curl -H 'X-User-Id: demo-trader' http://localhost:8080/api/v1/settings/delegated-grants/trading-clients` returns those two entries.
