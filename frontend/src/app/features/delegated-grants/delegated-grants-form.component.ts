@@ -150,6 +150,11 @@ export class DelegatedGrantsFormComponent implements OnInit {
       this.hubCode.set(hub);
       this.clientCode.set(client);
       this.currencyCode.set(currency);
+      this.form.setValue({
+        hubInstitutionCode: hub,
+        clientLegalEntityCode: client,
+        currency,
+      });
       this.loadExisting(hub, client, currency);
       return;
     }
