@@ -33,6 +33,6 @@ When the shape of that interface is itself in question (how deep the module is, 
 
 ## Rules of the loop
 
-- **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features. A compile error is not the red: the red is an assertion failing on the wrong behaviour. If the only red was a compile error, stub or break the behaviour and watch an assertion fail before going green.
+- **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features. A compile error is not the red: the red is an assertion failing on the wrong behaviour. If the only red was a compile error, run `scripts/mutation-changed.py` (mmx-domain / mmx-application) or, elsewhere, break the behaviour and watch an assertion fail.
 - **One slice at a time.** One seam, one test, one minimal implementation per cycle.
 - **Refactoring is not part of the loop.** It belongs to the review stage (see the `code-review` skill), not the red → green implementation cycle.

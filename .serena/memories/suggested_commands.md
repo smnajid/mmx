@@ -15,6 +15,7 @@ cd backend && mvn test -pl mmx-adapter-out-persistence -am -Dtest='<Jpa...Test>'
 cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests   # compile + OpenAPI codegen
 cd backend && mvn test -pl mmx-domain -Dtest=DomainArchitectureTest    # ArchUnit domain rules
 cd backend && mvn test -pl mmx-bootstrap -am -Dtest=HexagonalArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false
+scripts/mutation-changed.py [BASE]   # PIT on domain/application classes changed since BASE (default origin/main); fails on a surviving mutant on a changed line; ~40 s per class set
 ```
 
 ## Frontend

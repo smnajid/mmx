@@ -6,6 +6,7 @@
 #             no full frontend suite (npm test / ng test without --include).
 # backend   : Maven only as a narrow loop: `test` needs one -pl module + -Dtest=; never
 #             package/install/verify/deploy or surefire:/failsafe:/spring-boot:/exec: goals.
+#             scripts/mutation-changed.py runs Maven too, so it is backend-only.
 # frontend  : no Maven; no writes to backend/, contracts/, or generated API types.
 # docs      : no Maven; writes only to CONTEXT.md, docs/, contracts/*/api-v1.md, .serena/memories/.
 #
@@ -161,6 +162,8 @@ while IFS= read -r seg; do
     cd) dir="$(realpath -m -- "$( [[ "${words[1]:-}" == /* ]] && echo "${words[1]}" || echo "$dir/${words[1]:-.}")")" ;;
     mmx-*start.sh) block "starting or restarting the dev stack needs the orchestrator and explicit user approval." ;;
     mvn|mvnd|mvnw) check_maven "${words[@]:1}" ;;
+    mutation-changed.py) check_maven ;;  # runs PIT through Maven
+    python|python3) for w in "${words[@]:1}"; do [[ "${w##*/}" == mutation-changed.py ]] && check_maven; done ;;
     npm) check_npm "${words[@]:1}" ;;
     npx|ng) check_ng "${words[@]}" ;;
   esac

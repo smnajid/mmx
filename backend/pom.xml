@@ -80,6 +80,35 @@
                         <excludedGroups>${excludedGroups}</excludedGroups>
                     </configuration>
                 </plugin>
+                <!--
+                    Mutation testing (opt-in, never bound to a phase): proves a fast test fails on
+                    wrong behaviour, not only on a compile error. See AGENTS.md "Test feedback loop".
+                -->
+                <plugin>
+                    <groupId>org.pitest</groupId>
+                    <artifactId>pitest-maven</artifactId>
+                    <version>1.31.0</version>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.pitest</groupId>
+                            <artifactId>pitest-junit5-plugin</artifactId>
+                            <version>1.2.3</version>
+                        </dependency>
+                    </dependencies>
+                    <configuration>
+                        <targetClasses>
+                            <param>com.mmx.*</param>
+                        </targetClasses>
+                        <includedGroups>
+                            <param>fast</param>
+                        </includedGroups>
+                        <timestampedReports>false</timestampedReports>
+                        <outputFormats>
+                            <param>HTML</param>
+                            <param>XML</param>
+                        </outputFormats>
+                    </configuration>
+                </plugin>
             </plugins>
         </pluginManagement>
     </build>

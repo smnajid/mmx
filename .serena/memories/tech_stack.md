@@ -7,6 +7,7 @@
 - Messaging: Kafka (outbox pattern, `e2e` tests use broker container).
 - OpenAPI Generator runs per-spec (002–006) in `mmx-adapter-in-rest/pom.xml` → `target/generated-sources/` (not committed; packages `generated.model`, `generated.settings`, `generated.grants`, …).
 - Surefire `groups`/`excludedGroups` properties passthrough for JUnit tag expressions (`-Dgroups=fast` etc.); empty default runs all.
+- PIT (`pitest-maven` + JUnit 5 plugin) is declared only in the parent `pluginManagement`, never bound to a phase: `mvn test` never runs it. `scripts/mutation-changed.py` drives it on changed classes (`fast` tests only, `-DtargetTests=com.mmx.*`, because PIT's default targetTests = targetClasses would match no `*Test`). A full domain+application run takes ~10 min (baseline 2026-12-19: 76% killed, 395/520).
 
 ## Frontend
 - Angular **21.2**, TypeScript **5.9**, Node **22** (`.nvmrc`), npm pinned `npm@10.9.7` (packageManager).
