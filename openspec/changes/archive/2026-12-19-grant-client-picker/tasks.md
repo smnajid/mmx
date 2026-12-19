@@ -119,7 +119,7 @@ Each "Write failing …" task names its scoped command. The "Implement … until
 
 ## 7. Final verification
 
-- [ ] 7.1 Run full `cd backend && mvn test` — all modules green
+- [x] 7.1 Run full `cd backend && mvn test` — all modules green
 - [x] 7.2 Run `npm run test` in `frontend/` — green
 - [x] 7.3 Run `cd frontend && npm run verify:contracts` and `openspec validate --all --strict` — both green. Re-read `openapi.yaml` against `api-v1.md` for contract 006.
 - [x] 7.4 Manual check on the running LODH stack (`./mmx-cross-org-start.sh --frontend`, or the `run-mmx` skill):
