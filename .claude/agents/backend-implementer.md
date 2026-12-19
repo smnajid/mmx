@@ -41,5 +41,7 @@ End with the Agent Report block (exact commands). For each test class seen red, 
 assertion-failure line (`expected: … but was: …`, `AssertionFailedError`) under "Red evidence"; a
 compile error is not red evidence. When you changed main code in mmx-domain or mmx-application, run
 `scripts/mutation-changed.py` once at the end and paste its last line under "Mutation check"; kill
-every survivor it lists with a test before reporting. State every test not seen red first, under
+every survivor it lists with a test before reporting. Elsewhere (persistence, REST, messaging) the
+script cannot reach: when a test's only red was a compile error, break the behaviour by hand (drop a
+predicate, swap a mapped field), paste the assertion line it caused, and restore the code. State every test not seen red first, under
 "Tests NOT seen red first"; the orchestrator lists these as TDD waivers.

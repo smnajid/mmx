@@ -54,7 +54,7 @@ cd backend && mvn test -Dgroups=e2e                       # Kafka / full-workflo
 - **REST contract change** → `mvn test -pl mmx-adapter-in-rest -Dtest=<ControllerTest>` plus the single matching `integration` class in `mmx-bootstrap` (`mvn test -pl mmx-bootstrap -am -Dtest=<Rest...IntegrationTest>`).
 - **REST-controller/unit iteration (no contract change)** → `mvn test -pl mmx-adapter-in-rest -Dtest=<ControllerTest> -DskipOpenApiGenerate=true` — skips the 12 OpenAPI-generator executions; safe because generated sources persist in `target/generated-sources/`.
 - **Persistence change** → `mvn test -pl mmx-adapter-out-persistence -am -Dtest='<Jpa...Test>'` (`integration`).
-- **Mutation check** (`mmx-domain` / `mmx-application`) → `scripts/mutation-changed.py [BASE]` (default `origin/main`): PIT on the changed classes only; fails when a mutant on a changed line survives. Run it when a test's only red was a compile error.
+- **Mutation check** (`mmx-domain` / `mmx-application`) → `scripts/mutation-changed.py [BASE]` (default `origin/main`): PIT on the changed classes only; fails when a mutant on a changed line survives. Run it when a test's only red was a compile error. Other modules (persistence, REST, messaging): break the behaviour by hand (`tdd` skill).
 - **`e2e`** → on demand only: `mvn test -pl mmx-bootstrap -am -Dgroups=e2e`.
 - **Final verification** → the **single** full-reactor run `cd backend && mvn test` (all categories).
 
