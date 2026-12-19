@@ -26,11 +26,14 @@ root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
 root="$(realpath -m -- "$root")"
 cwd="$(jq -r '.cwd // empty' <<<"$input")"; cwd="${cwd:-$root}"
 
-# repo-relative path (absolute if outside the repo), resolved against directory $2
+# repo-relative path (absolute if outside any repo), resolved against directory $2. The repo is the
+# path's own git toplevel, so a change's worktree (.claude/worktrees/<change>) gets the same limits.
 relpath() {
-  local p="$1"; [[ "$p" != /* ]] && p="$2/$p"
+  local p="$1" d top; [[ "$p" != /* ]] && p="$2/$p"
   p="$(realpath -m -- "$p")"
-  if [[ "$p" == "$root" ]]; then echo .; elif [[ "$p" == "$root"/* ]]; then echo "${p#"$root"/}"; else echo "$p"; fi
+  d="$p"; while [[ ! -d "$d" && "$d" != / ]]; do d="$(dirname -- "$d")"; done
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" && top="$(realpath -m -- "$top")" || top="$root"
+  if [[ "$p" == "$top" ]]; then echo .; elif [[ "$p" == "$top"/* ]]; then echo "${p#"$top"/}"; else echo "$p"; fi
 }
 
 # prints a reason if $role may not write repo-relative path $1

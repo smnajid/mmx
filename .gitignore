@@ -52,4 +52,5 @@ logs/
 # ── Tooling / scratch ─────────────────────────────────────────────────────────
 .pnpm-check/
 .scratch/
+.claude/worktrees/
 repomix-output.xml
