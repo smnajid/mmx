@@ -211,4 +211,50 @@ describe('DelegatedGrantsFormComponent', () => {
     expect(el.querySelector('select[formControlName="clientLegalEntityCode"]')).toBeNull();
     expect(el.textContent).toContain('BI-01 · CGD · EUR');
   });
+
+  it('enables Save in edit mode and PATCHes the changed toggles', async () => {
+    const route = TestBed.inject(ActivatedRoute);
+    Object.defineProperty(route, 'snapshot', {
+      value: {
+        paramMap: convertToParamMap({
+          hubInstitutionCode: 'BI-01',
+          clientLegalEntityCode: 'CGD',
+          currency: 'EUR',
+        }),
+      },
+    });
+    fixture.detectChanges();
+    httpMock.expectOne('/api/v1/settings/currencies').flush([
+      {
+        code: 'EUR',
+        active: true,
+        enabledTenors: ['3M', '6M'],
+        enabledNoticePeriods: [],
+      },
+    ]);
+    httpMock.expectOne('/api/v1/settings/delegated-grants').flush([
+      {
+        hubInstitutionCode: 'BI-01',
+        clientLegalEntityCode: 'CGD',
+        currency: 'EUR',
+        enabledTenors: ['3M'],
+        enabledNoticePeriods: [],
+        active: true,
+      },
+    ]);
+    await fixture.whenStable();
+    fixture.componentInstance.toggleTenor('6M', true);
+    fixture.detectChanges();
+
+    const save = (fixture.nativeElement as HTMLElement).querySelector(
+      'button[type="submit"]'
+    ) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+
+    save.click();
+    const req = httpMock.expectOne('/api/v1/settings/delegated-grants/BI-01/CGD/EUR');
+    expect(req.request.method).toBe('PATCH');
+    expect(req.request.body).toEqual({ enabledTenors: ['3M', '6M'], enabledNoticePeriods: [] });
+    req.flush({});
+  });
 });
