@@ -55,44 +55,44 @@ Each "Write failing …" task names its scoped command. The "Implement … until
 
 ## 3. Persistence query — [backend/adapter-out-persistence]
 
-- [ ] 3.1 [backend/adapter-out-persistence] Write failing `JpaLegalEntityRepositoryIntegrationTest` (`@Tag("integration")`, `@SpringBootTest` + `@ActiveProfiles("test")`, following `grant/JpaDelegatedGrantDirectoryIntegrationTest`).
+- [x] 3.1 [backend/adapter-out-persistence] Write failing `JpaLegalEntityRepositoryIntegrationTest` (`@Tag("integration")`, `@SpringBootTest` + `@ActiveProfiles("test")`, following `grant/JpaDelegatedGrantDirectoryIntegrationTest`).
   - Insert, through `JdbcTemplate`, organisation `CGEG` and a second organisation, `CGD` → `LOC`, hub `ZRH` and its client `GVA` → `ZRH`. Persistence test migrations stop before V26, so the test owns these rows and deletes them afterwards.
   - Assert that `findTradingClientsOfHub(LOC)` returns exactly `CGD` (`CGEG`) then `PAR` (`LODH`).
 
   Command: `cd backend && mvn test -pl mmx-adapter-out-persistence -am -Dtest=JpaLegalEntityRepositoryIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 3.2 [backend/adapter-out-persistence] Implement until green:
+- [x] 3.2 [backend/adapter-out-persistence] Implement until green:
   - add `List<LegalEntityEntity> findByRoleAndConnectedHubCodeOrderByCodeAsc(String role, String connectedHubCode)` to `SpringDataLegalEntityRepository`;
   - implement `JpaLegalEntityRepository.findTradingClientsOfHub` with `"TRADING_CLIENT"`, mapping through `TenancyPersistenceMapper`.
 
 ## 4. REST operation and wiring — [backend/adapter-in-rest], [backend/bootstrap]
 
-- [ ] 4.1 [backend/adapter-in-rest] Write failing `DelegatedGrantsControllerTest` (new, `@Tag("fast")`, standalone MockMvc with `.setControllerAdvice(new GlobalExceptionHandler())`, mocked `ManageDelegatedGrantsUseCase` and `ScopeContextProvider`, as in `CurrencySettingsControllerTest`):
+- [x] 4.1 [backend/adapter-in-rest] Write failing `DelegatedGrantsControllerTest` (new, `@Tag("fast")`, standalone MockMvc with `.setControllerAdvice(new GlobalExceptionHandler())`, mocked `ManageDelegatedGrantsUseCase` and `ScopeContextProvider`, as in `CurrencySettingsControllerTest`):
   - `GET /api/v1/settings/delegated-grants/trading-clients` → `200`, body `[{legalEntityCode:"CGD",organisationCode:"CGEG"},{legalEntityCode:"PAR",organisationCode:"LODH"}]` in the use case's order;
   - the use case throwing `UnauthorizedUserException` → `403`;
   - `POST /api/v1/settings/delegated-grants` with the use case throwing `InvalidDelegatedGrantException` → `400` and `$.error == "VALIDATION_ERROR"`.
 
   Command: `cd backend && mvn test -pl mmx-adapter-in-rest -am -Dtest=DelegatedGrantsControllerTest -Dsurefire.failIfNoSpecifiedTests=false`. `-am` puts group 2's new use-case method on the classpath instead of a stale sibling jar.
-- [ ] 4.2 [backend/adapter-in-rest] Implement `listHubTradingClients` in `DelegatedGrantsController` until green: `scopeContextProvider.requireActiveScope()`, then `listTradingClients(scope)`, then map each entry with a new `DelegatedGrantsRestMapper.toTradingClientResponse(LegalEntity)`. No logic beyond mapping.
-- [ ] 4.3 [backend/bootstrap] Write failing cases in `DelegatedGrantsRestApiIntegrationTest` (`rest-test` profile, real Flyway V18 + V26):
+- [x] 4.2 [backend/adapter-in-rest] Implement `listHubTradingClients` in `DelegatedGrantsController` until green: `scopeContextProvider.requireActiveScope()`, then `listTradingClients(scope)`, then map each entry with a new `DelegatedGrantsRestMapper.toTradingClientResponse(LegalEntity)`. No logic beyond mapping.
+- [x] 4.3 [backend/bootstrap] Write failing cases in `DelegatedGrantsRestApiIntegrationTest` (`rest-test` profile, real Flyway V18 + V26):
   - a `LOC` Trader's `GET …/trading-clients` → `200` with exactly `[CGD/CGEG, PAR/LODH]`;
   - a `PAR` ClientRepresentative → `403`;
   - a `LOC` Trader's create with `clientLegalEntityCode` `SIN` → `400` with `error` `VALIDATION_ERROR`, and a `GET` on that key → `404`;
   - a `LOC` Trader's create for `CGD` → `201`. Use an `(institution, currency)` key no other class creates on the shared DB (check `RoutedClientFixture`, `RoleScopedSettingsRestApiIntegrationTest`, `InstitutionExportKafkaIntegrationTest`).
 
   Command: `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=DelegatedGrantsRestApiIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. It stays red (bootstrap does not compile) until 4.4 wires the new constructor argument.
-- [ ] 4.4 [backend/bootstrap] Pass `LegalEntityRepository` to `ManageDelegatedGrantsService` in `DelegatedGrantsModuleConfiguration` until 4.3 is green. Compile gate first: `cd backend && mvn -q -pl mmx-bootstrap -am compile -DskipTests`.
+- [x] 4.4 [backend/bootstrap] Pass `LegalEntityRepository` to `ManageDelegatedGrantsService` in `DelegatedGrantsModuleConfiguration` until 4.3 is green. Compile gate first: `cd backend && mvn -q -pl mmx-bootstrap -am compile -DskipTests`.
 - [ ] 4.5 [docs] Update the `DelegatedGrantsController` row in `docs/agents/codebase-map.md` to show `/api/v1/settings/delegated-grants` including `GET …/trading-clients` (hub TradingClients, Trader-only). Update Serena `mem:backend/core` only if it lists grant endpoints. Verify by reading the row.
 
 ## 5. Delegated grants form — [frontend]
 
-- [ ] 5.1 [frontend] Write failing cases in `src/app/features/delegated-grants/delegated-grants-form.component.spec.ts`:
+- [x] 5.1 [frontend] Write failing cases in `src/app/features/delegated-grants/delegated-grants-form.component.spec.ts`:
   - on create, the component requests `GET /api/v1/settings/delegated-grants/trading-clients` alongside institutions and currencies;
   - after flushing `[{legalEntityCode:'CGD',organisationCode:'CGEG'},{legalEntityCode:'PAR',organisationCode:'LODH'}]`, the client `<select>` holds the disabled "Select…" placeholder plus exactly `CGD` and `PAR`, each label showing its Organisation, and no `SIN`;
   - `form.value.clientLegalEntityCode` starts as `''`, and the form is invalid until a client is chosen;
   - choosing `CGD` and saving POSTs `clientLegalEntityCode: 'CGD'`.
 
   Update the two existing tests to flush the new request, and stop relying on a `'PAR'` default. Command: `cd frontend && npx ng test frontend --watch=false --include='src/app/features/delegated-grants/delegated-grants-form.component.spec.ts'`
-- [ ] 5.2 [frontend] Precondition: 6.3's red run is recorded. Implement until green (design D4):
+- [x] 5.2 [frontend] Precondition: 6.3's red run is recorded. Implement until green (design D4):
   - in `core/api/delegated-grants-api.service.ts`: `export type TradingClient = Schemas['TradingClientResponse']` and `listTradingClients(userId)` (GET `${BASE}/trading-clients`, `userHeaders`);
   - in `delegated-grants-form.component.ts`: delete `CLIENT_CODES` and the `'PAR'` default (`clientLegalEntityCode: ['', Validators.required]`), add a `tradingClients` signal filled by `loadCreateForm()`'s `forkJoin`, and render the placeholder plus one `{{ legalEntityCode }} — {{ organisationCode }}` option per entry.
 

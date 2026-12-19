@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface SpringDataLegalEntityRepository extends JpaRepository<LegalEntityEntity, String> {
 
     List<LegalEntityEntity> findByOrganisationCodeOrderByCodeAsc(String organisationCode);
+
+    List<LegalEntityEntity> findByRoleAndConnectedHubCodeOrderByCodeAsc(String role, String connectedHubCode);
 }

@@ -83,6 +83,68 @@ class DelegatedGrantsRestApiIntegrationTest extends SharedPostgresTestBase {
         assertThat(created.statusCode()).isEqualTo(403);
     }
 
+    @Test
+    void trader_listsHubTradingClients_crossOrgIncluded_inCodeOrder() throws Exception {
+        reScopeToLocTrader();
+
+        HttpResponse<String> res = get("/api/v1/settings/delegated-grants/trading-clients", DEMO_TRADER);
+
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(res.body());
+        assertThat(body).hasSize(2);
+        assertThat(body.get(0).path("legalEntityCode").asText()).isEqualTo("CGD");
+        assertThat(body.get(0).path("organisationCode").asText()).isEqualTo("CGEG");
+        assertThat(body.get(1).path("legalEntityCode").asText()).isEqualTo("PAR");
+        assertThat(body.get(1).path("organisationCode").asText()).isEqualTo("LODH");
+    }
+
+    @Test
+    void clientRepresentative_listHubTradingClients_returns403() throws Exception {
+        reScopeToParClient();
+
+        assertThat(get("/api/v1/settings/delegated-grants/trading-clients", DEMO_TRADER).statusCode())
+                .isEqualTo(403);
+    }
+
+    @Test
+    void trader_createForNonClient_returns400ValidationErrorAndPersistsNothing() throws Exception {
+        reScopeToLocTrader();
+
+        HttpResponse<String> created = postJson("/api/v1/settings/delegated-grants", grantJson("SIN"), DEMO_TRADER);
+
+        assertThat(created.statusCode()).isEqualTo(400);
+        assertThat(objectMapper.readTree(created.body()).path("error").asText()).isEqualTo("VALIDATION_ERROR");
+        HttpResponse<String> fetched =
+                get(
+                        "/api/v1/settings/delegated-grants/" + RestTestInstitutions.BANKCO_CODE + "/SIN/EUR",
+                        DEMO_TRADER);
+        assertThat(fetched.statusCode()).isEqualTo(404);
+    }
+
+    /** Key (BI-01, CGD, EUR) is created by no other test class on the shared DB (PAR is used elsewhere). */
+    @Test
+    void trader_createForCrossOrgClientCgd_returns201() throws Exception {
+        reScopeToLocTrader();
+
+        HttpResponse<String> created = postJson("/api/v1/settings/delegated-grants", grantJson("CGD"), DEMO_TRADER);
+
+        assertThat(created.statusCode()).isEqualTo(201);
+        assertThat(objectMapper.readTree(created.body()).path("clientLegalEntityCode").asText()).isEqualTo("CGD");
+    }
+
+    private static String grantJson(String clientCode) {
+        return """
+                {
+                  "hubInstitutionCode": "%s",
+                  "clientLegalEntityCode": "%s",
+                  "currency": "EUR",
+                  "enabledTenors": ["3M"],
+                  "enabledNoticePeriods": []
+                }
+                """
+                .formatted(RestTestInstitutions.BANKCO_CODE, clientCode);
+    }
+
     private void reScopeToLocTrader() throws Exception {
         HttpRequest request =
                 HttpRequest.newBuilder(baseUri("/api/v1/session/scope"))

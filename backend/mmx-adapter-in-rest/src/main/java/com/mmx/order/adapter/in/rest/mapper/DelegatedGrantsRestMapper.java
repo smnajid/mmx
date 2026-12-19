@@ -4,9 +4,11 @@ import com.mmx.order.adapter.in.rest.generated.grants.model.CreateDelegatedGrant
 import com.mmx.order.adapter.in.rest.generated.grants.model.DelegatedGrantResponse;
 import com.mmx.order.adapter.in.rest.generated.grants.model.NoticePeriodCode;
 import com.mmx.order.adapter.in.rest.generated.grants.model.TenorCode;
+import com.mmx.order.adapter.in.rest.generated.grants.model.TradingClientResponse;
 import com.mmx.order.adapter.in.rest.generated.grants.model.UpdateDelegatedGrantRequest;
 import com.mmx.order.application.port.in.ManageDelegatedGrantsUseCase;
 import com.mmx.order.domain.model.DelegatedInstitutionGrant;
+import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.NoticePeriod;
 import com.mmx.order.domain.model.Tenor;
@@ -31,6 +33,12 @@ public class DelegatedGrantsRestMapper {
                                 .map(this::toNoticeCode)
                                 .collect(Collectors.toList()))
                 .active(grant.isActive());
+    }
+
+    public TradingClientResponse toTradingClientResponse(LegalEntity client) {
+        return new TradingClientResponse()
+                .legalEntityCode(client.getCode().value())
+                .organisationCode(client.getOrganisationCode().value());
     }
 
     public ManageDelegatedGrantsUseCase.CreateGrantCommand toCreateCommand(
