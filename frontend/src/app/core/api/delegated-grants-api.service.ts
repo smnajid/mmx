@@ -9,6 +9,7 @@ type Schemas = components['schemas'];
 export type DelegatedGrant = Schemas['DelegatedGrantResponse'];
 export type CreateDelegatedGrantRequest = Schemas['CreateDelegatedGrantRequest'];
 export type UpdateDelegatedGrantRequest = Schemas['UpdateDelegatedGrantRequest'];
+export type TradingClient = Schemas['TradingClientResponse'];
 export type GrantTenorCode = Schemas['TenorCode'];
 export type GrantNoticePeriodCode = Schemas['NoticePeriodCode'];
 
@@ -24,6 +25,12 @@ export class DelegatedGrantsApiService {
 
   listClientGrants(userId: string): Observable<DelegatedGrant[]> {
     return this.http.get<DelegatedGrant[]>(`${BASE}/client`, { headers: userHeaders(userId) });
+  }
+
+  listTradingClients(userId: string): Observable<TradingClient[]> {
+    return this.http.get<TradingClient[]>(`${BASE}/trading-clients`, {
+      headers: userHeaders(userId),
+    });
   }
 
   create(userId: string, body: CreateDelegatedGrantRequest): Observable<DelegatedGrant> {

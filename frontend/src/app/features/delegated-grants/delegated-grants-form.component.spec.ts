@@ -35,6 +35,15 @@ describe('DelegatedGrantsFormComponent', () => {
     httpMock.verify();
   });
 
+  const TRADING_CLIENTS = [
+    { legalEntityCode: 'CGD', organisationCode: 'CGEG' },
+    { legalEntityCode: 'PAR', organisationCode: 'LODH' },
+  ];
+
+  function flushTradingClients(): void {
+    httpMock.expectOne('/api/v1/settings/delegated-grants/trading-clients').flush(TRADING_CLIENTS);
+  }
+
   it('bounds tenor toggles to hub managed currency on create', async () => {
     fixture.detectChanges();
     httpMock.expectOne('/api/v1/settings/institutions').flush([
@@ -50,6 +59,7 @@ describe('DelegatedGrantsFormComponent', () => {
         enabledNoticePeriods: ['24H'],
       },
     ]);
+    flushTradingClients();
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -79,12 +89,13 @@ describe('DelegatedGrantsFormComponent', () => {
         enabledNoticePeriods: ['24H'],
       },
     ]);
+    flushTradingClients();
     await fixture.whenStable();
     fixture.detectChanges();
 
     fixture.componentInstance.form.patchValue({
       hubInstitutionCode: 'BI-01',
-      clientLegalEntityCode: 'PAR',
+      clientLegalEntityCode: 'CGD',
       currency: 'EUR',
     });
     fixture.componentInstance.onCurrencyChange();
@@ -94,13 +105,35 @@ describe('DelegatedGrantsFormComponent', () => {
     const createReq = httpMock.expectOne('/api/v1/settings/delegated-grants');
     expect(createReq.request.method).toBe('POST');
     expect(createReq.request.body.enabledTenors).toEqual(['3M']);
+    expect(createReq.request.body.clientLegalEntityCode).toBe('CGD');
     createReq.flush({
       hubInstitutionCode: 'BI-01',
-      clientLegalEntityCode: 'PAR',
+      clientLegalEntityCode: 'CGD',
       currency: 'EUR',
       enabledTenors: ['3M'],
       enabledNoticePeriods: [],
       active: true,
     });
+  });
+
+  it('offers only the hub trading clients from the API, with nothing pre-selected', async () => {
+    fixture.detectChanges();
+    httpMock.expectOne('/api/v1/settings/institutions').flush([]);
+    httpMock.expectOne('/api/v1/settings/currencies').flush([]);
+    flushTradingClients();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const select = (fixture.nativeElement as HTMLElement).querySelector(
+      'select[formControlName="clientLegalEntityCode"]'
+    ) as HTMLSelectElement;
+    const options = [...select.options];
+    expect(options.map((o) => o.value)).toEqual(['', 'CGD', 'PAR']);
+    expect(options[0].disabled).toBe(true);
+    expect(options[1].textContent).toContain('CGEG');
+    expect(options[2].textContent).toContain('LODH');
+    expect(select.textContent).not.toContain('SIN');
+    expect(fixture.componentInstance.form.value.clientLegalEntityCode).toBe('');
+    expect(fixture.componentInstance.form.invalid).toBe(true);
   });
 });
