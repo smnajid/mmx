@@ -33,13 +33,51 @@ if [[ -f "$LEASE_FILE" ]] && (( $(date +%s) < $(cat "$LEASE_FILE" 2>/dev/null ||
   exit 0
 fi
 
+# --- What counts as work ------------------------------------------------------
+# A build, a test run or a Claude CLI session means work in flight.
+#
+# The Claude remote agent does NOT: `~/.claude/remote/srv/<hash>/server --serve`
+# and `--bridge` are started at boot and never exit, so a bare `claude` match
+# reports "busy" on an idle, login-free machine, pins the idle counter at zero,
+# and this guard never deallocates anything — the one layer that was meant to
+# reclaim an abandoned session. Match the work, skip the daemon.
+WORK_PATTERN="${MMX_WORK_PATTERN:-claude|[m]vn |maven|mmx-start|mmx-cross-org-start}"
+
+# Override with a fixture file (one "<pid> <args>" per line) to test the filter.
+proc_scan() {
+  if [[ -n "${MMX_PROC_SCAN_FILE:-}" ]]; then
+    cat "$MMX_PROC_SCAN_FILE"
+  else
+    pgrep -af "$WORK_PATTERN" 2>/dev/null || true
+  fi
+}
+
+# Prints the first process that means real work, or returns 1 when there is none.
+# The ignore list is matched with a shell `case`, not a pipe into grep: a grep
+# holding this pattern would itself carry "claude" on its command line and show
+# up in the very scan it filters.
+busy_process() {
+  local line
+  while read -r line; do
+    [[ -n "$line" ]] || continue
+    case "$line" in
+      */.claude/remote/*) continue ;;
+    esac
+    printf '%s\n' "$line"
+    return 0
+  done < <(proc_scan)
+  return 1
+}
+
 # --- Activity probes ----------------------------------------------------------
 busy_reason=""
 
 if who 2>/dev/null | grep -q .; then busy_reason="interactive login"; fi
 
-if [[ -z "$busy_reason" ]] && pgrep -af 'claude|[m]vn |maven|mmx-start|mmx-cross-org-start' >/dev/null 2>&1; then
-  busy_reason="build or agent process"
+if [[ -z "$busy_reason" ]]; then
+  if busy_line="$(busy_process)"; then
+    busy_reason="build or agent process (${busy_line:0:80})"
+  fi
 fi
 
 if [[ -z "$busy_reason" ]]; then

@@ -70,7 +70,10 @@ with the VM up:
 1. Explicit: `action=deallocate` on the workflow, or the owner's `dev-vm-stop` from their
    laptop (which does a real `az vm deallocate --no-wait`, not a guest shutdown).
 2. `scripts/vm-idle-guard.sh` on the VM (systemd timer, every 5 min): no login, no build,
-   no stack, no lease, for 15 minutes → it asks the workflow to deallocate.
+   no stack, no lease, for 15 minutes → it asks the workflow to deallocate. The Claude
+   remote agent (`~/.claude/remote/srv/<hash>/server`) does not count as work: it starts at
+   boot and never exits, so counting it would hold the VM up for ever.
+   `scripts/test-vm-guard-probe.sh` covers that distinction.
 3. Automation Account `azure-vm1-autostop`, runbook `StopDevVmDeallocate`, schedule
    `EveryTwoHours`, in resource group `devenv`. It runs outside the guest OS.
 
