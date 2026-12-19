@@ -9,8 +9,9 @@ pass=0; fail=0
 
 run() { # role tool arg -> exit code
   local json
-  if [[ "$2" == Bash ]]; then json="$(jq -n --arg c "$3" '{tool_name:"Bash",tool_input:{command:$c},cwd:"'"$root"'"}')"
-  else json="$(jq -n --arg p "$3" '{tool_name:"'"$2"'",tool_input:{file_path:$p},cwd:"'"$root"'"}')"; fi
+  local cwd="${CWD:-$root}"
+  if [[ "$2" == Bash ]]; then json="$(jq -n --arg c "$3" --arg d "$cwd" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+  else json="$(jq -n --arg p "$3" --arg d "$cwd" '{tool_name:"'"$2"'",tool_input:{file_path:$p},cwd:$d}')"; fi
   CLAUDE_PROJECT_DIR="$root" "$hook" $1 <<<"$json" >/dev/null 2>&1; echo $?
 }
 check() { # expect role tool arg
@@ -101,6 +102,20 @@ check block docs Edit "$root/openspec/changes/c/tasks.md"
 check block "" Bash "ls"
 check block bogus Bash "ls"
 # malformed input fails closed
+# --- a change's worktree (/orchestrate P0): paths resolve against the worktree, not the main checkout ---
+mkdir -p "$root/.claude/worktrees"
+wt="$(mktemp -d -p "$root/.claude/worktrees" hooktest.XXXXXX)"; trap 'rm -rf "$wt"' EXIT
+git -C "$wt" init -q
+check block frontend Edit "$wt/backend/mmx-domain/src/main/java/Foo.java"
+check block frontend Bash "echo x > $wt/contracts/006/openapi.yaml"
+check block backend Edit "$wt/openspec/changes/c/tasks.md"
+check block docs Write "$wt/frontend/src/app/x.ts"
+check allow frontend Edit "$wt/frontend/src/app/x.ts"
+check allow docs Edit "$wt/docs/agents/codebase-map.md"
+CWD="$wt" check block frontend Edit "backend/Foo.java"
+CWD="$wt/frontend" check block frontend Bash "cp a.ts ../backend/b.ts"
+CWD="$wt" check allow frontend Edit "frontend/src/app/x.ts"
+
 code="$(CLAUDE_PROJECT_DIR="$root" "$hook" backend <<<'not json' >/dev/null 2>&1; echo $?)"
 if [[ "$code" == 2 ]]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL malformed input -> exit $code"; fi
 

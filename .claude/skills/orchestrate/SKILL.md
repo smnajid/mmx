@@ -28,7 +28,7 @@ PR's "Decisions for you".
 otherwise a quoted description → new change (derive a kebab-case name; the user sees it at G1).
 `--from=Pn` jumps to a phase (check its preconditions first; P3b is the deletion pass). `--plan` is a dry run: do P0 checks
 read-only (skip `git fetch`; compare against the last fetched `origin/main` and say so), then print the phase plan, the task split by owner (and batches), the proof decision and
-the models, and stop without spawning or branching. `--*-model=` values are passed as the
+the models, and stop without spawning, branching or creating the worktree. `--*-model=` values are passed as the
 Agent tool's `model` parameter for that role (per-invocation beats the agent file).
 Reasoning effort per role is set by `effort:` in each agent file (`.claude/agents/*.md`); change it there.
 
@@ -49,8 +49,8 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
    Final verification task is ticked only on a green full run (CI or local), never on the P5 subset.
 5. **Subagent guard**: `.claude/hooks/guard-subagent.sh <role>` enforces the Maven, stack, test-suite and
    write-path limits for implementers and docs-keeper (it is the single source for those limits). After editing
-   it, run `.claude/hooks/test-guard-subagent.sh`. **No worktree isolation** for implementers: they must see
-   the committed branch state.
+   it, run `.claude/hooks/test-guard-subagent.sh`. Implementers share the change's worktree (P0); never give
+   them the Agent tool's own `isolation: "worktree"`: they must see the committed branch state.
 6. **Commits**: commit locally without asking after G1 (the approved spec), P2, each accepted backend batch,
    the end of P3 and P3b, P5 and P7: one Conventional Commit each, TDD waivers in the body, and a progress
    line naming the commit and its files. Push and open the PR in P8; never merge.
@@ -61,7 +61,8 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
 8. **Progress**: one short line to the user at each phase start/end and each agent completion.
    Run P3, P3b, P4 and P6 agents and the P9 CI watch with `run_in_background: true` and wait for completion notifications; never poll
    or predict their results.
-9. Keep `.scratch/orchestrate/<change>/log.md` current. It starts with this fixed header (update in place),
+9. Keep `$MAIN/.scratch/orchestrate/<change>/log.md` current (`$MAIN` = the main checkout, P0: the log
+   outlives the change's worktree, and `/retro` reads it after merge). It starts with this fixed header (update in place),
    then free-form entries: agent ids, decisions, deviations, tests-not-seen-red (TDD waivers), open gaps.
 
        BASE: <sha>          BRANCH: feat/<change>      BASE_BRANCH: main
@@ -78,23 +79,24 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
    These lines are the primary source for `/retro` after merge.
 
 10. **Resume** (new session, `/clear`, or compaction): agent ids do not survive, so never SendMessage an
-    id from the log. Read the log header + `tasks.md`, then spawn fresh agents briefed from the log
+    id from the log. If the session is not in the change's worktree, enter it (EnterWorktree with
+    `path: .claude/worktrees/<change>`; `git worktree list` shows it). Read the log header + `tasks.md`, then spawn fresh agents briefed from the log
     (decisions, deviations, open gaps) for the remaining task ids.
 11. **Contract edits during P3**: any contract file change (gap fix routed to backend) → SendMessage the
     frontend implementer "contract changed: <files>; run `npm run generate:api`", and run
     `npm run verify:contracts` yourself once both agents report.
-12. **Parallel changes**: two independent changes may run at once only in separate git worktrees
-    (`git worktree add ../mmx-<change> -b feat/<change> main`), one change and one orchestrator session per
-    worktree. Inside one change the implementers still share its worktree (rule 5). Worktrees still share,
-    so serialize across them: the local dev stack (fixed container names `mmx-postgres`/`mmx-redpanda`,
+12. **One worktree per change** (P0 creates it), so other sessions keep the main checkout and two changes
+    can run at once, one orchestrator session each. Worktrees still share, so serialize across them: the local dev stack (fixed container names `mmx-postgres`/`mmx-redpanda`,
     ports 8080/8081/8082/8090/4200/4201), so only one worktree runs proof or the stack at a time; and
     `~/.m2`, because both start scripts run `mvn clean install`, which overwrites the same SNAPSHOT jars
     for every worktree (rule 2 then applies across worktrees).
 
 ## Agent prompt skeleton (every delegation)
-Goal · change name + paths (`openspec/changes/<c>/{proposal,design,tasks}.md`, `specs/`) ·
+Goal · the worktree's absolute path ("work only under it") · change name + paths
+(`openspec/changes/<c>/{proposal,design,tasks}.md`, `specs/`) ·
 **task ids owned** · **files/dirs you must not touch** (always: `tasks.md`, the other implementer's tree,
-generated sources) · constraints already decided · "End with the Agent Report block".
+generated sources) · constraints already decided · "End with the Agent Report block". Serena's symbol
+tools index the main checkout, not the worktree: tell agents to use Grep/Read for code in the worktree.
 
 ## Agent Report (required from every agent; reject and ask again if missing)
     ## Agent Report
@@ -110,18 +112,22 @@ generated sources) · constraints already decided · "End with the Agent Report 
     - Needs orchestrator/user: <...>
 
 ## P0 Preflight
-1. `git status --porcelain`. Files under `openspec/changes/<change>/` belong to this change: carry them
-   onto the branch. Stash everything else with
-   `git stash push --include-untracked -m "orchestrate:<change> preflight" -- <those paths>`, log the stash
-   ref, and name it in the PR's "Not proven / watch out". Never discard.
-2. The base branch is `main` (the remote default). `git fetch origin`. If not already on `feat/<change>`:
-   switch to `main`, fast-forward it to `origin/main` (`git merge --ff-only`; a non-fast-forward is a hard
-   failure, see "Two gates"), create `feat/<change>` and record `BASE=$(git rev-parse HEAD)` right after
-   branching in the log header. If the branch already exists, use the BASE already in the log; if none, use
-   `git merge-base HEAD origin/main` and log it.
+Every change runs in its own worktree, `.claude/worktrees/<change>`, on `feat/<change>`. The main checkout
+(`$MAIN`, where the session started) is left as it is: its uncommitted work, branch and other sessions.
+1. `git fetch origin`. The base branch is `main` (the remote default). If the worktree already exists
+   (`git worktree list`), enter it and use the BASE in the log (if none, `git merge-base HEAD origin/main`,
+   logged). Otherwise create it from `origin/main`:
+   `git worktree add .claude/worktrees/<change> -b feat/<change> origin/main` (if `feat/<change>` exists,
+   drop `-b` and name the branch), then EnterWorktree with `path: .claude/worktrees/<change>`. Record
+   `BASE=$(git rev-parse HEAD)` in the log header right after.
+2. Files under `$MAIN/openspec/changes/<change>/` that git does not track yet belong to this change: copy
+   them into the worktree; delete the `$MAIN` copies once the G1 commit holds them. Leave everything else
+   in `$MAIN` untouched.
+3. Ready the worktree: `cd frontend && npm ci` (a new worktree has no `node_modules`). Untracked `.scratch/`
+   notes exist only in `$MAIN`: brief agents with `$MAIN/.scratch/...` paths when they need one.
    The review diff is `BASE..HEAD` plus working-tree changes.
-3. `openspec status --json` to see which artifacts exist → choose the start phase.
-4. **Reconcile an existing change with the code** (when `tasks.md` predates this run, i.e. there is no log
+4. `openspec status --json` to see which artifacts exist → choose the start phase.
+5. **Reconcile an existing change with the code** (when `tasks.md` predates this run, i.e. there is no log
    for it): for each unticked task, check if its test class, types, migration or contract path already exist
    (grep; `--plan` stays read-only). For tasks that look done, run the cited narrow test when not in `--plan`;
    tick each one whose test is green, and list them at G1. Log the result; never hand out done work.
@@ -208,7 +214,7 @@ task unticked until P8/P9 (rule 4).
 then go straight on to P6 without asking.
 
 ## P6 Review, plus proof when needed (background, parallel)
-Before spawning, write the review input: `git diff BASE..HEAD > .scratch/orchestrate/<c>/review.diff`,
+Before spawning, write the review input: `git diff BASE..HEAD > $MAIN/.scratch/orchestrate/<c>/review.diff`,
 then append `git diff HEAD` and the `git status --porcelain` untracked list if anything is uncommitted.
 Spawn `independent-reviewer` with ONLY: diff path, change dir path, base ref. It also applies the
 `/opsx:verify` spec↔code checklist. **Do not** pass
@@ -264,7 +270,7 @@ Append the cost summary to the log:
    - **Main scenarios: proven**: the pinned `proof.md` table; without proof, the same table citing tests.
    - **Not proven / watch out**: proof gaps, changed behaviour for existing users, TDD waivers, review
      findings not fixed (with why), fixes made after the proof ran that touch a proven scenario and were
-     not re-proven, the P0 stash ref, tasks struck in P3b.
+     not re-proven, tasks struck in P3b.
    - **Decisions for you** (add this section only when non-empty, after "Not proven"): first, **Read these
      first**: the 2–4 places to read before merging (`file:line` or design decision, one line each on why),
      riskiest first, from P7 fixes, unfixed findings, design deviations and TDD waivers; then each product
@@ -287,5 +293,6 @@ Run `gh pr checks <url> --watch --fail-fast` with `run_in_background: true` and 
 
 Then end the run with one message: the PR URL, "ready for your merge (G2)", and the count of items under
 "Decisions for you". Suggest the user-started next steps: `/retro` after merge (its primary source is
-`.scratch/orchestrate/<change>/log.md`, especially the FRICTION lines), `/opsx:archive <change>`, and, if
-tidiness candidates were filed, `/improve-codebase-architecture <area>`.
+`$MAIN/.scratch/orchestrate/<change>/log.md`, especially the FRICTION lines), `/opsx:archive <change>`, and, if
+tidiness candidates were filed, `/improve-codebase-architecture <area>`. After merge, the worktree can go:
+`git worktree remove .claude/worktrees/<change>` from `$MAIN` (git refuses if it holds uncommitted work).

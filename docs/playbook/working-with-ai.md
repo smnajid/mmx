@@ -335,15 +335,19 @@ proof, triage, ship.
 - **In MMX.** `RUN …` and `COST …` lines in `.scratch/orchestrate/<change>/log.md`, kept outside
   the fixed header so resuming is unaffected.
 
-### 4.13 Parallel changes need separate worktrees, and shared things stay serialized
+### 4.13 Each change gets its own worktree, and shared things stay serialized
 
-- **Rule.** Run two independent changes at the same time only in separate git worktrees, one
-  change per worktree. Still serialize what the worktrees share.
-- **Why.** Separate worktrees have separate build outputs. But they share the machine's ports and
-  containers, and the local artifact cache.
-- **In MMX.** Rule 12 of the orchestrate skill: the dev stack's fixed ports and containers
-  (`mmx-postgres`, `mmx-redpanda`) and `~/.m2` (the start scripts run `mvn clean install`) are
-  used by one worktree at a time.
+- **Rule.** Run every agent-driven change in its own git worktree, created from the remote base,
+  and keep the main checkout for everything else. Still serialize what the worktrees share. Any
+  guardrail that checks paths must resolve them against the worktree, not the main checkout.
+- **Why.** In one change, other sessions edited the shared checkout mid-run and changed git's
+  configuration, which ended a PR watch early. Separate worktrees have separate files and build
+  outputs, but they share the machine's ports and containers, and the local artifact cache.
+- **In MMX.** P0 of the orchestrate skill creates `.claude/worktrees/<change>`; the run's log
+  stays in the main checkout so it outlives the worktree. Rule 12: the dev stack's fixed ports and
+  containers (`mmx-postgres`, `mmx-redpanda`) and `~/.m2` (the start scripts run
+  `mvn clean install`) are used by one worktree at a time. The subagent guard resolves each path
+  against its own git toplevel; before that, writes inside a worktree escaped its limits.
 
 ---
 
