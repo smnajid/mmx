@@ -1,0 +1,10 @@
+[Unit]
+Description=MMX dev VM idle guard (ask GitHub Actions to deallocate when unused)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Runs as the user that owns the gh login, not root: the stop goes through
+# GitHub Actions, so no Azure credentials are needed on this box.
+User=azureuser
+ExecStart=/home/azureuser/projects/mmx/scripts/vm-idle-guard.sh
