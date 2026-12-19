@@ -35,6 +35,9 @@ Agents SHOULD read the `test-loop` skill (global, `~/.agents/skills/test-loop/`)
 | `e2e` | Full stack incl. Kafka broker / full workflow | `mmx-bootstrap` `e2e/*` |
 | `architecture` | ArchUnit / taxonomy rule enforcement | `DomainArchitectureTest`, `HexagonalArchitectureTest`, `TestCategoryTaggingTest` |
 
+Not every loop can run everywhere: in a cloud session or on the resource-limited laptop, only the
+container-free loops are allowed. See [docs/agents/remote-delivery.md](docs/agents/remote-delivery.md).
+
 **Selection is opt-in** (`mvn test` with no `-Dgroups` still runs everything):
 
 ```bash
@@ -87,6 +90,7 @@ This repo uses the default canonical triage labels. See `docs/agents/triage-labe
 | [docs/agents/codebase-map.md](docs/agents/codebase-map.md) | Where modules, routes, contracts, and tests live |
 | [docs/agents/domain.md](docs/agents/domain.md) | How skills consume CONTEXT and ADRs |
 | [docs/adr/](docs/adr/) | Architecture decision records (when present) |
+| [docs/agents/remote-delivery.md](docs/agents/remote-delivery.md) | Cloud sessions, CI and the Azure dev VM: which loop runs where, VM start/stop |
 
 Agents MUST read **CONTEXT.md** and **codebase-map.md** before broad codebase exploration. These are the codebase map — do not re-explore the directory tree from scratch each session.
 

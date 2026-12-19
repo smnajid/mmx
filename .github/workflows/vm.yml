@@ -1,0 +1,95 @@
+name: VM
+
+# Controls the Azure dev VM from anywhere, including the Claude mobile app.
+# The VM cannot start itself, so starting it always goes through this workflow.
+#
+#   gh workflow run vm.yml -f action=start
+#   gh api repos/$REPO/actions/workflows/vm.yml/dispatches \
+#        -f ref=main -f 'inputs[action]=start'      # cloud sessions: REST only
+#
+# Billing: only `az vm deallocate` stops compute charges. A guest-OS shutdown
+# leaves the VM "Stopped" and still billable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do with the dev VM"
+        required: true
+        default: status
+        type: choice
+        options: [start, deallocate, status]
+      reason:
+        description: "Why (shown in the run summary)"
+        required: false
+        default: ""
+  schedule:
+    # 22:00 UTC safety net. Runs whatever happened during the day.
+    - cron: "0 22 * * *"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: vm-control
+  cancel-in-progress: false
+
+jobs:
+  vm:
+    name: ${{ github.event_name == 'schedule' && 'nightly deallocate' || inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: azure
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP || 'devenv' }}
+      VM: ${{ vars.AZURE_VM_NAME || 'azure-vm1' }}
+      ACTION: ${{ github.event_name == 'schedule' && 'deallocate' || inputs.action }}
+    steps:
+      - name: Azure login (OIDC, no stored secret)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Current state
+        id: before
+        run: |
+          state=$(az vm get-instance-view -g "$RG" -n "$VM" \
+                  --query "instanceView.statuses[?starts_with(code,'PowerState/')].code | [0]" -o tsv)
+          echo "state=${state#PowerState/}" >> "$GITHUB_OUTPUT"
+          echo "VM is currently: ${state#PowerState/}"
+
+      - name: Start
+        if: env.ACTION == 'start' && steps.before.outputs.state != 'running'
+        run: az vm start -g "$RG" -n "$VM"
+
+      - name: Deallocate
+        if: env.ACTION == 'deallocate' && steps.before.outputs.state != 'deallocated'
+        run: az vm deallocate -g "$RG" -n "$VM"
+
+      - name: Report
+        if: always()
+        run: |
+          state=$(az vm get-instance-view -g "$RG" -n "$VM" \
+                  --query "instanceView.statuses[?starts_with(code,'PowerState/')].code | [0]" -o tsv)
+          state=${state#PowerState/}
+          ip=$(az vm list-ip-addresses -g "$RG" -n "$VM" \
+               --query "[0].virtualMachine.network.publicIpAddresses[0].ipAddress" -o tsv 2>/dev/null || true)
+          {
+            echo "## Dev VM — $ACTION"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Before | \`${{ steps.before.outputs.state }}\` |"
+            echo "| After  | \`$state\` |"
+            echo "| Public IP | \`${ip:-none}\` |"
+            echo "| Reason | ${{ inputs.reason || 'scheduled safety net' }} |"
+            echo ""
+            if [ "$state" = "running" ]; then
+              echo "Billing is ON. The on-VM idle guard deallocates it after sustained inactivity."
+            else
+              echo "Compute billing is OFF. Managed disks still bill."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

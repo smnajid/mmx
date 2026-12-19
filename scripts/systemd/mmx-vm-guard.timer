@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the MMX dev VM idle guard every 5 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

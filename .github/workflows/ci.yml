@@ -24,7 +24,7 @@ jobs:
       - name: Doc path references (agent-instruction files name only paths that exist)
         run: scripts/test-check-doc-refs.sh && scripts/check-doc-refs.sh
       - name: Guardrail script tests
-        run: python3 scripts/test-mutation-changed.py && .claude/hooks/test-guard-subagent.sh
+        run: python3 scripts/test-mutation-changed.py && python3 scripts/test-vm-window.py && .claude/hooks/test-guard-subagent.sh
       - name: OpenSpec validate (spec-code parity gate)
         run: npx -y @fission-ai/openspec@1.13.0 validate --all --strict
       - name: Fast + architecture tests (no containers)
