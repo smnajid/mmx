@@ -33,6 +33,13 @@ public class JpaLegalEntityRepository implements LegalEntityRepository {
     }
 
     @Override
+    public List<LegalEntity> findTradingClientsOfHub(LegalEntityCode hubCode) {
+        return springDataRepository.findByRoleAndConnectedHubCodeOrderByCodeAsc("TRADING_CLIENT", hubCode.value()).stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
+    @Override
     public boolean belongsToOrganisation(LegalEntityCode code, OrganisationCode organisationCode) {
         return springDataRepository
                 .findById(code.value())

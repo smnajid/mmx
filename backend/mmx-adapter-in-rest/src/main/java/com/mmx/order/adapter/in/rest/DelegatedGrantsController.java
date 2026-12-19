@@ -3,6 +3,7 @@ package com.mmx.order.adapter.in.rest;
 import com.mmx.order.adapter.in.rest.generated.grants.api.DelegatedGrantsApi;
 import com.mmx.order.adapter.in.rest.generated.grants.model.CreateDelegatedGrantRequest;
 import com.mmx.order.adapter.in.rest.generated.grants.model.DelegatedGrantResponse;
+import com.mmx.order.adapter.in.rest.generated.grants.model.TradingClientResponse;
 import com.mmx.order.adapter.in.rest.generated.grants.model.UpdateDelegatedGrantRequest;
 import com.mmx.order.adapter.in.rest.mapper.DelegatedGrantsRestMapper;
 import com.mmx.order.application.port.in.ManageDelegatedGrantsUseCase;
@@ -46,6 +47,16 @@ public class DelegatedGrantsController implements DelegatedGrantsApi {
         ScopeContext scope = scopeContextProvider.requireActiveScope();
         List<DelegatedGrantResponse> body =
                 manageDelegatedGrantsUseCase.listClientGrants(scope).stream().map(mapper::toResponse).toList();
+        return ResponseEntity.ok(body);
+    }
+
+    @Override
+    public ResponseEntity<List<TradingClientResponse>> listHubTradingClients(String xUserId) {
+        ScopeContext scope = scopeContextProvider.requireActiveScope();
+        List<TradingClientResponse> body =
+                manageDelegatedGrantsUseCase.listTradingClients(scope).stream()
+                        .map(mapper::toTradingClientResponse)
+                        .toList();
         return ResponseEntity.ok(body);
     }
 

@@ -11,6 +11,7 @@ import {
 import {
   DelegatedGrant,
   DelegatedGrantsApiService,
+  TradingClient,
 } from '../../core/api/delegated-grants-api.service';
 import {
   Institution,
@@ -18,8 +19,6 @@ import {
 } from '../../core/api/institution-settings-api.service';
 import { TraderContextService } from '../../core/trader/trader-context.service';
 import { WorkspaceToggleFieldsetComponent } from '../../shared/workspace-toggle-fieldset.component';
-
-const CLIENT_CODES = ['PAR', 'SIN'];
 
 @Component({
   selector: 'app-delegated-grants-form',
@@ -53,8 +52,11 @@ const CLIENT_CODES = ['PAR', 'SIN'];
             <label>
               Client legal entity
               <select formControlName="clientLegalEntityCode">
-                @for (c of CLIENT_CODES; track c) {
-                  <option [value]="c">{{ c }}</option>
+                <option value="" disabled>Select…</option>
+                @for (c of tradingClients(); track c.legalEntityCode) {
+                  <option [value]="c.legalEntityCode">
+                    {{ c.legalEntityCode }} — {{ c.organisationCode }}
+                  </option>
                 }
               </select>
             </label>
@@ -101,7 +103,6 @@ const CLIENT_CODES = ['PAR', 'SIN'];
   `,
 })
 export class DelegatedGrantsFormComponent implements OnInit {
-  protected readonly CLIENT_CODES = CLIENT_CODES;
   protected readonly trader = inject(TraderContextService);
 
   private readonly api = inject(DelegatedGrantsApiService);
@@ -114,6 +115,7 @@ export class DelegatedGrantsFormComponent implements OnInit {
   readonly isNew = signal(true);
   readonly institutions = signal<Institution[]>([]);
   readonly currencies = signal<ManagedCurrency[]>([]);
+  readonly tradingClients = signal<TradingClient[]>([]);
   readonly hubTenors = signal<TenorCode[]>([]);
   readonly hubNotices = signal<NoticePeriodCode[]>([]);
   readonly selectedTenors = signal<TenorCode[]>([]);
@@ -128,7 +130,7 @@ export class DelegatedGrantsFormComponent implements OnInit {
 
   readonly form = this.fb.group({
     hubInstitutionCode: ['', Validators.required],
-    clientLegalEntityCode: ['PAR', Validators.required],
+    clientLegalEntityCode: ['', Validators.required],
     currency: ['', Validators.required],
   });
 
@@ -253,8 +255,10 @@ export class DelegatedGrantsFormComponent implements OnInit {
     forkJoin({
       institutions: this.institutionApi.list(userId),
       currencies: this.currencyApi.list(userId),
+      tradingClients: this.api.listTradingClients(userId),
     }).subscribe({
-      next: ({ institutions, currencies }) => {
+      next: ({ institutions, currencies, tradingClients }) => {
+        this.tradingClients.set(tradingClients);
         this.institutions.set(institutions.filter((i) => i.active));
         this.currencies.set(currencies.filter((c) => c.active));
       },

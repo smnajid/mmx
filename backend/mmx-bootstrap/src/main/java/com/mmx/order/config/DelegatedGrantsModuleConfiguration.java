@@ -43,8 +43,10 @@ public class DelegatedGrantsModuleConfiguration {
     public ManageDelegatedGrantsUseCase manageDelegatedGrantsUseCase(
             DelegatedGrantRepository grantRepository,
             InstitutionRepository institutionRepository,
-            ManagedCurrencyRepository managedCurrencyRepository) {
-        return new ManageDelegatedGrantsService(grantRepository, institutionRepository, managedCurrencyRepository);
+            ManagedCurrencyRepository managedCurrencyRepository,
+            LegalEntityRepository legalEntityRepository) {
+        return new ManageDelegatedGrantsService(
+                grantRepository, institutionRepository, managedCurrencyRepository, legalEntityRepository);
     }
 
     /** Wrapped by {@link TransactionalOnboardInstitutionUseCase} so the export row commits with the change. */

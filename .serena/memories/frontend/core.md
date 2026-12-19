@@ -18,6 +18,7 @@
 
 ## Institution settings (`features/institution-settings/`)
 - Role-split on `TraderContextService`: Trader = native institutions (Deactivate/Reactivate); ClientRepresentative = onboarded institutions (onboard from `listGrantedInstitutions`, Offboard/Re-onboard via the same deactivate/activate endpoints).
+- Delegated-grants create form: the client select is fed by `GET /api/v1/settings/delegated-grants/trading-clients` (`listTradingClients`), with no default.
 - Client-enablement toggles come from `InstitutionResponse.enablements[]` (single-institution GET only, not the list) — not from the grants API. Switching on needs grant + the OrderType's counterparty account; switching off is always allowed; "enabled, not granted" is flagged.
 
 ## PM order-creation widget (library)
@@ -26,6 +27,8 @@
 ## Tests
 - Unit: `*.spec.ts` beside components (Vitest via `ng test`).
 - Single spec: `npx ng test frontend --watch=false --include='src/app/…/x.spec.ts'` — the project name is required (two projects; without it: "No tests found"). A TS error in ANY spec fails the whole build, so regenerated contract types that add a required field break unrelated spec fixtures.
+- `npm run check:hardcoded-codes` (a node:test self-test plus a scan of `src/app` and `projects`, skipping `*.spec.ts` and `generated/`) fails on array literals of three-letter uppercase codes in production TS. It is prepended to `pretest`, so `npm test` and CI's frontend job run it. `npx ng test` alone skips it.
+- Gotcha: `ng test --include` with a directory glob picks up non-spec files; pass the exact spec path.
 - E2E: Cypress `frontend/cypress/e2e/trader-workflow.cy.ts` (requires running app).
 - Typecheck: `npm run typecheck` (tsc --noEmit -p tsconfig.app.json).
 

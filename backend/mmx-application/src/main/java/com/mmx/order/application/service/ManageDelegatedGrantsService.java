@@ -5,6 +5,7 @@ import com.mmx.order.application.port.in.ManageDelegatedGrantsUseCase;
 import com.mmx.order.application.port.in.ScopeContext;
 import com.mmx.order.application.port.out.DelegatedGrantRepository;
 import com.mmx.order.application.port.out.InstitutionRepository;
+import com.mmx.order.application.port.out.LegalEntityRepository;
 import com.mmx.order.application.port.out.ManagedCurrencyRepository;
 import com.mmx.order.domain.exception.DuplicateDelegatedGrantException;
 import com.mmx.order.domain.exception.InvalidDelegatedGrantException;
@@ -12,6 +13,7 @@ import com.mmx.order.domain.exception.UnauthorizedUserException;
 import com.mmx.order.domain.model.DelegatedGrantKey;
 import com.mmx.order.domain.model.DelegatedInstitutionGrant;
 import com.mmx.order.domain.model.Institution;
+import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.ManagedCurrency;
 import com.mmx.order.domain.model.Role;
 import com.mmx.order.domain.policy.DelegatedGrantSubsetPolicy;
@@ -23,14 +25,17 @@ public final class ManageDelegatedGrantsService implements ManageDelegatedGrants
     private final DelegatedGrantRepository grantRepository;
     private final InstitutionRepository institutionRepository;
     private final ManagedCurrencyRepository managedCurrencyRepository;
+    private final LegalEntityRepository legalEntityRepository;
 
     public ManageDelegatedGrantsService(
             DelegatedGrantRepository grantRepository,
             InstitutionRepository institutionRepository,
-            ManagedCurrencyRepository managedCurrencyRepository) {
+            ManagedCurrencyRepository managedCurrencyRepository,
+            LegalEntityRepository legalEntityRepository) {
         this.grantRepository = grantRepository;
         this.institutionRepository = institutionRepository;
         this.managedCurrencyRepository = managedCurrencyRepository;
+        this.legalEntityRepository = legalEntityRepository;
     }
 
     @Override
@@ -54,9 +59,23 @@ public final class ManageDelegatedGrantsService implements ManageDelegatedGrants
     }
 
     @Override
+    public List<LegalEntity> listTradingClients(ScopeContext scope) {
+        requireTrader(scope);
+        return legalEntityRepository.findTradingClientsOfHub(scope.legalEntityCode());
+    }
+
+    @Override
     public DelegatedInstitutionGrant createGrant(CreateGrantCommand command) {
         ScopeContext scope = command.scope();
         requireTrader(scope);
+        if (listTradingClients(scope).stream()
+                .noneMatch(client -> client.getCode().equals(command.clientLegalEntityCode()))) {
+            throw new InvalidDelegatedGrantException(
+                    "clientLegalEntityCode "
+                            + command.clientLegalEntityCode()
+                            + " is not a TradingClient of TradingHub "
+                            + scope.legalEntityCode());
+        }
         DelegatedGrantKey key =
                 new DelegatedGrantKey(
                         command.hubInstitutionCode(), command.clientLegalEntityCode(), command.currency());

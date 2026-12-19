@@ -23,6 +23,20 @@ into the practice files and keep the story here.
   failure before writing a better reset. Verify a change by reading back the resulting state, never
   by the tool's exit code. Prove the cause on a throwaway copy before changing shared setup.
 
+### 2026-12-18: The UI hard-coded reference data the server owns, again
+
+- **What happened.** The delegated-grants form offered a hard-coded `['PAR', 'SIN']`. The
+  cross-org client `CGD` was never offered, and the backend accepted any three-letter code.
+  This is the second escape of "the UI hard-codes reference data the server owns"; the first
+  was the 2026-12-12 entry on hard-coded held scopes.
+- **Fix.** One server-side query of the hub's TradingClients feeds both the picker and the
+  create rule. Because the class repeated, a gate was added: `npm run check:hardcoded-codes`,
+  run by `pretest` and so by CI's frontend job, plus a reviewer-checklist line.
+- **Rule.** A picker over server-owned reference data reads its options from the server, and
+  the server enforces the same set. When a class escapes twice, gate it.
+  ([engineering §6.4](engineering-practices.md#64-enforce-in-proportion-to-the-cost-of-failure),
+  [§6.5](engineering-practices.md#65-fix-the-escape-not-just-the-bug))
+
 ### 2026-12-17: A framework default contradicted the design assumption
 
 - **What happened.** The transport change assumed a broken leg-B record "stalls the consumer

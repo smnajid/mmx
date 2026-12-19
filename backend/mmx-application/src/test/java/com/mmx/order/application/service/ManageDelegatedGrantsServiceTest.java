@@ -5,14 +5,17 @@ import com.mmx.order.application.port.in.ScopeContext;
 import com.mmx.order.application.port.out.DelegatedGrantRepository;
 import com.mmx.order.application.port.out.InstitutionRepository;
 import com.mmx.order.application.port.out.ManagedCurrencyRepository;
+import com.mmx.order.application.support.InMemoryLegalEntityRepository;
 import com.mmx.order.domain.exception.InvalidDelegatedGrantException;
 import com.mmx.order.domain.exception.UnauthorizedUserException;
 import com.mmx.order.domain.model.DelegatedGrantKey;
 import com.mmx.order.domain.model.DelegatedInstitutionGrant;
 import com.mmx.order.domain.model.Institution;
+import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.ManagedCurrency;
 import com.mmx.order.domain.model.NoticePeriod;
+import com.mmx.order.domain.model.OrganisationCode;
 import com.mmx.order.domain.model.Role;
 import com.mmx.order.domain.model.Tenor;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,12 +38,15 @@ class ManageDelegatedGrantsServiceTest {
 
     private static final LegalEntityCode LOC = new LegalEntityCode("LOC");
     private static final LegalEntityCode PAR = new LegalEntityCode("PAR");
+    private static final LegalEntityCode CGD = new LegalEntityCode("CGD");
+    private static final LegalEntityCode GVA = new LegalEntityCode("GVA");
     private static final BigDecimal MIN_SUB = new BigDecimal("1000000.00");
     private static final BigDecimal MIN_LIFE = new BigDecimal("250000.00");
 
     private FakeGrantRepository grantRepository;
     private FakeInstitutionRepository institutionRepository;
     private FakeManagedCurrencyRepository currencyRepository;
+    private InMemoryLegalEntityRepository legalEntityRepository;
     private ManageDelegatedGrantsService service;
 
     @BeforeEach
@@ -48,7 +54,18 @@ class ManageDelegatedGrantsServiceTest {
         grantRepository = new FakeGrantRepository();
         institutionRepository = new FakeInstitutionRepository();
         currencyRepository = new FakeManagedCurrencyRepository();
-        service = new ManageDelegatedGrantsService(grantRepository, institutionRepository, currencyRepository);
+        legalEntityRepository = new InMemoryLegalEntityRepository();
+        LegalEntity loc = LegalEntity.tradingHub(LOC, new OrganisationCode("LODH"));
+        LegalEntity zrh = LegalEntity.tradingHub(new LegalEntityCode("ZRH"), new OrganisationCode("ZRHO"));
+        legalEntityRepository
+                .put(loc)
+                .put(zrh)
+                .put(LegalEntity.tradingClient(PAR, new OrganisationCode("LODH"), loc))
+                .put(LegalEntity.tradingClient(CGD, new OrganisationCode("CGEG"), loc))
+                .put(LegalEntity.tradingClient(GVA, new OrganisationCode("ZRHO"), zrh));
+        service =
+                new ManageDelegatedGrantsService(
+                        grantRepository, institutionRepository, currencyRepository, legalEntityRepository);
 
         institutionRepository.put(new Institution("BNP", "BNP", true));
         currencyRepository.put(
@@ -198,6 +215,77 @@ class ManageDelegatedGrantsServiceTest {
                 .first()
                 .extracting(DelegatedInstitutionGrant::getHubInstitutionCode)
                 .isEqualTo("BNP");
+    }
+
+    @Test
+    void trader_listsHubTradingClients_crossOrgIncluded_orderedByCode() {
+        assertThat(service.listTradingClients(traderOnHub()))
+                .extracting(e -> e.getCode().value() + "/" + e.getOrganisationCode().value())
+                .containsExactly("CGD/CGEG", "PAR/LODH");
+    }
+
+    @Test
+    void clientRepresentative_listTradingClients_rejected() {
+        assertThatThrownBy(() -> service.listTradingClients(new ScopeContext(PAR, Role.CLIENT_REPRESENTATIVE)))
+                .isInstanceOf(UnauthorizedUserException.class);
+    }
+
+    @Test
+    void trader_createsGrant_forCrossOrgTradingClient() {
+        DelegatedInstitutionGrant created =
+                service.createGrant(
+                        new ManageDelegatedGrantsUseCase.CreateGrantCommand(
+                                traderOnHub(),
+                                "BNP",
+                                CGD,
+                                "EUR",
+                                EnumSet.of(Tenor._1M),
+                                EnumSet.noneOf(NoticePeriod.class)));
+
+        assertThat(created.key()).isEqualTo(new DelegatedGrantKey("BNP", CGD, "EUR"));
+    }
+
+    @Test
+    void createGrant_forNonTradingClientOfHub_rejected() {
+        for (String code : List.of("SIN", "LOC", "GVA")) {
+            assertThatThrownBy(() ->
+                            service.createGrant(
+                                    new ManageDelegatedGrantsUseCase.CreateGrantCommand(
+                                            traderOnHub(),
+                                            "BNP",
+                                            new LegalEntityCode(code),
+                                            "EUR",
+                                            EnumSet.of(Tenor._1M),
+                                            EnumSet.noneOf(NoticePeriod.class))))
+                    .as(code)
+                    .isInstanceOf(InvalidDelegatedGrantException.class)
+                    .hasMessage("clientLegalEntityCode " + code + " is not a TradingClient of TradingHub LOC");
+        }
+
+        assertThat(grantRepository.all()).isEmpty();
+    }
+
+    @Test
+    void existingGrantOfFormerClient_updateDeactivateReactivate_stillSucceed() {
+        LegalEntityCode xyz = new LegalEntityCode("XYZ");
+        DelegatedGrantKey key = new DelegatedGrantKey("BNP", xyz, "EUR");
+        grantRepository.save(
+                new DelegatedInstitutionGrant(
+                        "BNP", xyz, "EUR", EnumSet.of(Tenor._1M), EnumSet.noneOf(NoticePeriod.class), true));
+
+        assertThat(
+                        service.updateGrant(
+                                new ManageDelegatedGrantsUseCase.UpdateGrantCommand(
+                                        traderOnHub(),
+                                        "BNP",
+                                        xyz,
+                                        "EUR",
+                                        EnumSet.of(Tenor._3M),
+                                        EnumSet.noneOf(NoticePeriod.class)))
+                                .getEnabledTenors())
+                .containsExactly(Tenor._3M);
+        assertThat(service.deactivateGrant(key, traderOnHub()).isActive()).isFalse();
+        assertThat(service.reactivateGrant(key, traderOnHub()).isActive()).isTrue();
     }
 
     // --- fakes ---
