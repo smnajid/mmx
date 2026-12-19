@@ -370,18 +370,20 @@ proof, triage, ship.
 - **In MMX.** `.claude/hooks/test-guard-subagent.sh` has 70 cases, and 30 of them failed against
   the first version of the hook. A PR review found the problem.
 
-### 5.3 A human approves anything hard to undo
+### 5.3 A human approves anything hard to undo, once, up front
 
-- **Rule.** Approval scales with how hard an action is to undo. Restarting shared environments,
-  pushing, opening PRs and publishing evidence each need an explicit "yes"; before asking, show
-  exactly what will happen. A local commit on a feature branch is cheap to undo, so once the spec
-  is approved the agent commits on its own and reports each commit, with its files and TDD
-  waivers, in the progress line and again before the push. Agents stop only processes they
-  started themselves.
-- **Why.** A gate on every reversible step trains the human to answer "yes" without reading, and
-  that habit then reaches the gates that matter. Keep few gates, on the irreversible steps.
-- **In MMX.** Rules 3 and 6 of the orchestrate skill. Phase P8 lists the commits made without
-  asking, and warns that proof evidence becomes public with the PR.
+- **Rule.** Approval scales with how hard an action is to undo, but it need not happen at the moment
+  of the action. Ask once, at the spec gate, for everything the run will do on its own: restart the
+  shared environment, push, open the PR, publish the evidence; show exactly what will happen and let
+  the human change the defaults in the same answer. The second and last gate is the merge, which
+  stays human. Between the gates the agent decides, logs each decision, and reports it in the PR.
+  It stops early only for a product decision that blocks the work, or a failure it cannot route.
+  Agents stop only processes they started themselves.
+- **Why.** A gate on every step trains the human to answer "yes" without reading, and that habit
+  then reaches the gates that matter. Two gates, each with everything needed to decide, get read.
+- **In MMX.** The orchestrate skill's "Two gates" section: G1 (spec, proof plan, standing
+  permissions) and G2 (the human reads the proof in the PR and merges). P8 opens the PR and P9 watches
+  CI without asking.
 
 ---
 

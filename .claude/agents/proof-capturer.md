@@ -72,7 +72,7 @@ the exact commands. Scripts go in the evidence dir (`capture.js`); they are not 
   ```
 
   Then one line per scenario not proven, prefixed `⚠️ Not proven:` with the reason.
-- Do not publish or push anything; the orchestrator publishes after the user's approval.
+- Do not publish or push anything; the orchestrator publishes it with the PR (P8).
 
 End with the Agent Report block, adding: proof.md path, scenarios PASS/FAIL/not proven, faults
 injected and restored (or "none"), stack state left behind.

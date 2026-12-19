@@ -1,7 +1,7 @@
 ---
 name: orchestrate
 description: Run the mmx multi-agent delivery pipeline for one OpenSpec change. The main session is the orchestrator; spec, implementation, docs, review and proof run in subagents. Use only when the user types /orchestrate.
-argument-hint: "<change-name> | \"<new feature description>\" [--from=P0..P8] [--plan] [--skip-proof|--force-proof] [--spec-model=..] [--impl-model=..] [--review-model=..] [--proof-model=..]"
+argument-hint: "<change-name> | \"<new feature description>\" [--from=P0..P9] [--plan] [--skip-proof|--force-proof] [--spec-model=..] [--impl-model=..] [--review-model=..] [--proof-model=..]"
 disable-model-invocation: true
 ---
 
@@ -10,9 +10,22 @@ CLAUDE.md and AGENTS.md are binding. This playbook adds the pipeline only.
 You must be the main session: only it can talk to the user at gates and keep the conversation.
 (Subagents can nest per the docs, but they cannot hold the user dialogue.)
 
+## Two gates
+The user validates exactly twice:
+- **G1 Spec** (P1): the spec, the proof plan and the run's standing permissions, in one message.
+- **G2 Merge**: the user reads the proof in the PR and merges it on GitHub. You never merge.
+Between the gates, run autonomously: decide, log the decision in `log.md`, and report it in the PR.
+Only two things stop the run between gates:
+- a decision that would change the approved spec or a contract (a product decision) and that blocks the
+  remaining tasks: reopen G1 with just that question;
+- a hard failure you cannot route to an agent (e.g. a non-fast-forward `main`, `gh` not authenticated):
+  stop and report what you tried.
+A product decision that does not block (e.g. from review) waits for G2: leave it unfixed and list it in the
+PR's "Decisions for you".
+
 ## Arguments
 `$ARGUMENTS`. First token: an existing `openspec/changes/<name>` → resume from the first incomplete phase;
-otherwise a quoted description → new change (derive a kebab-case name, confirm it with the user).
+otherwise a quoted description → new change (derive a kebab-case name; the user sees it at G1).
 `--from=Pn` jumps to a phase (check its preconditions first; P3b is the deletion pass). `--plan` is a dry run: do P0 checks
 read-only (skip `git fetch`; compare against the last fetched `origin/main` and say so), then print the phase plan, the task split by owner (and batches), the proof decision and
 the models, and stop without spawning or branching. `--*-model=` values are passed as the
@@ -27,28 +40,26 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
    `mmx-cross-org-start.sh` runs `mvn clean install`: never start/restart the stack while any Maven run is live.
    A running stack uses Spring DevTools on `mmx-bootstrap/target/classes` but the other modules as jars from
    `~/.m2`: any backend recompile after the stack started can crash it on restart (new wiring vs old jars).
-   After backend changes, plan a stack restart (approval, rule 3) before any proof run.
-3. **Restarting the running dev stack always needs explicit user approval.** While proof is capturing,
-   no agent may compile or edit frontend sources.
+   After backend changes, plan a stack restart (rule 3) before any proof run.
+3. **The dev stack starts or restarts only within the stack permission granted at G1.** While proof is
+   capturing, no agent may compile or edit frontend sources.
 4. **No full reactor `mvn test` locally by default**: GitHub Actions CI (`.github/workflows/ci.yml`) runs
-   fast+architecture, integration, e2e and frontend on every PR (in parallel, ~3 min). That only holds if a PR is opened: P8 offers it. If the user
-   declines the PR, run the full reactor locally in P8 instead. Either way, the "full `mvn test`" Final
-   verification task is ticked only on a green full run (CI or local), never on the P5 subset.
+   fast+architecture, integration, e2e and frontend on every PR (in parallel, ~3 min); P8 always opens the
+   PR. If the PR cannot be opened, run the full reactor locally in P8 instead. Either way, the "full `mvn test`"
+   Final verification task is ticked only on a green full run (CI or local), never on the P5 subset.
 5. **Subagent guard**: `.claude/hooks/guard-subagent.sh <role>` enforces the Maven, stack, test-suite and
    write-path limits for implementers and docs-keeper (it is the single source for those limits). After editing
    it, run `.claude/hooks/test-guard-subagent.sh`. **No worktree isolation** for implementers: they must see
    the committed branch state.
-6. **Commits**: before P3 (the P0 WIP commit, the P2 contract commit) a commit waits for the user's
-   one-word "yes"; before asking, show the files and the full message, including TDD waivers. From P3 on,
-   commit locally without asking each time you accept a backend batch, the end of P3, P5 and P7: one
-   Conventional Commit each, TDD waivers in the body, and a progress line naming the commit and its files.
-   Never push, merge or open PRs unless asked (P8).
-7. **Ask the user only for real decisions**: dirty tree handling, spec approval, commits before P3, stack
-   restart / tool installs, scope changes and product decisions (a spec gap, or a review fix that would
-   change the spec or a contract), and the P8 push/PR (with any risk-candidate decisions). From P3 to P7
-   the only planned question is P6's stack and fault permission. Everything else: decide and log it.
+6. **Commits**: commit locally without asking after G1 (the approved spec), P2, each accepted backend batch,
+   the end of P3 and P3b, P5 and P7: one Conventional Commit each, TDD waivers in the body, and a progress
+   line naming the commit and its files. Push and open the PR in P8; never merge.
+7. **Decide, log, report.** Every choice between the gates follows "Two gates": take the default this
+   playbook gives, log it, and list anything the user should know in the PR. An agent's "Needs
+   orchestrator/user" item is yours to decide the same way. A question outside G1 is a defect in this
+   playbook: log it as such.
 8. **Progress**: one short line to the user at each phase start/end and each agent completion.
-   Run P3, P3b, P4 and P6 agents with `run_in_background: true` and wait for completion notifications; never poll
+   Run P3, P3b, P4 and P6 agents and the P9 CI watch with `run_in_background: true` and wait for completion notifications; never poll
    or predict their results.
 9. Keep `.scratch/orchestrate/<change>/log.md` current. It starts with this fixed header (update in place),
    then free-form entries: agent ids, decisions, deviations, tests-not-seen-red (TDD waivers), open gaps.
@@ -61,6 +72,10 @@ Reasoning effort per role is set by `effort:` in each agent file (`.claude/agent
    rounds; retries = rejected reports or re-spawns; fixed = review findings fixed; deleted = P3b lines):
 
        RUN <role> model=<model> tasks=<ids|-> rounds=<n> retries=<n> fixed=<n|-> deleted=<n|->
+
+   Friction: whenever an agent was slowed or misled by the environment (a missing pointer, a guard block,
+   a flaky or slow loop, a stale doc, a rejected report), add `FRICTION: <what> → <where it cost>`.
+   These lines are the primary source for `/retro` after merge.
 
 10. **Resume** (new session, `/clear`, or compaction): agent ids do not survive, so never SendMessage an
     id from the log. Read the log header + `tasks.md`, then spawn fresh agents briefed from the log
@@ -95,30 +110,48 @@ generated sources) · constraints already decided · "End with the Agent Report 
     - Needs orchestrator/user: <...>
 
 ## P0 Preflight
-1. `git status --porcelain`. If dirty with anything unrelated to this change: ask the user:
-   (a) commit WIP as `wip: ...` (shown and confirmed per rule 6), (b) stash, (c) abort. Never discard.
+1. `git status --porcelain`. Files under `openspec/changes/<change>/` belong to this change: carry them
+   onto the branch. Stash everything else with
+   `git stash push --include-untracked -m "orchestrate:<change> preflight" -- <those paths>`, log the stash
+   ref, and name it in the PR's "Not proven / watch out". Never discard.
 2. The base branch is `main` (the remote default). `git fetch origin`. If not already on `feat/<change>`:
-   if HEAD is not `main` or `main` is behind `origin/main`, ask the user (fast-forward `main` / branch
-   from current HEAD anyway / abort); then create `feat/<change>` and record
-   `BASE=$(git rev-parse HEAD)` right after branching in the log header. If the branch already exists, use the
-   BASE already in the log; if none, ask the user for the branch-creation commit.
+   switch to `main`, fast-forward it to `origin/main` (`git merge --ff-only`; a non-fast-forward is a hard
+   failure, see "Two gates"), create `feat/<change>` and record `BASE=$(git rev-parse HEAD)` right after
+   branching in the log header. If the branch already exists, use the BASE already in the log; if none, use
+   `git merge-base HEAD origin/main` and log it.
    The review diff is `BASE..HEAD` plus working-tree changes.
 3. `openspec status --json` to see which artifacts exist → choose the start phase.
 4. **Reconcile an existing change with the code** (when `tasks.md` predates this run, i.e. there is no log
    for it): for each unticked task, check if its test class, types, migration or contract path already exist
-   (grep; `--plan` stays read-only). For tasks that look done, run the cited narrow test when not in `--plan`,
-   then show the list to the user and ask before ticking them. Log the result; never hand out done work.
+   (grep; `--plan` stays read-only). For tasks that look done, run the cited narrow test when not in `--plan`;
+   tick each one whose test is green, and list them at G1. Log the result; never hand out done work.
 
-## P1 Spec (skip if artifacts are complete and the user says they are approved)
+## P1 Spec and G1 (G1 always runs; skip only the spawn when the artifacts are complete)
 Spawn `spec-author` (foreground); it also reads `.scratch/architecture-deepening/` notes and filed candidates for the modules it touches. It must return the artifacts plus the **spec↔contract matrix**.
-Then run `openspec validate <change> --strict` yourself (CI uses `--strict`). Present: summary, open questions, matrix rows marked GAP, and design.md's "Related architecture candidates" (risk ones first).
-**Gate: user approves** (or requests edits → SendMessage to the same agent).
+Then run `openspec validate <change> --strict` yourself (CI uses `--strict`).
+Before G1, settle the **proof plan**. Proof runs when at least one main scenario is observable on the
+running stack (UI, HTTP, broker message, DB row, metric). Skip it for internal-only changes (refactors,
+docs, test-only); `--skip-proof` / `--force-proof` override. When it runs, pick the **main scenarios**
+from the delta specs: 3–6 that carry the change's purpose, in plain words with their spec reference. All
+other scenarios stay covered by tests and are listed only in the PR details.
+
+**G1** (one message; answer = approve, or edits → SendMessage to the same agent, then re-present):
+- change name and branch; summary; open questions; matrix rows marked GAP; design.md's "Related
+  architecture candidates" (risk ones first); tasks P0 found already done and ticked;
+- the proof plan: main scenarios, or "no proof" and why;
+- the standing permissions, with defaults the user can change in the same answer:
+  stack `may-restart`; faults `none`, or `may-inject-faults` offered only if a main scenario is about
+  failure handling (DLQ, retries, outbox relay, "silence is never terminal"; the agent pauses the broker
+  and always restores it; without it those scenarios cite their e2e test);
+- what happens next without asking: implement, review, fix, push `feat/<change>`, open the PR, watch CI.
+  Say that the proof evidence (screenshots, transcripts) is published publicly with the PR.
+Log the answer as `LAST_GATE`, then commit the approved spec (rule 6).
 
 ## P2 Contract-first (skip if no contract change)
 Spawn `backend-implementer` with only the contract tasks (openapi.yaml, api-v1.md, any frontend
 `generate:api` script wiring). Then gate yourself:
 `cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests` and `cd frontend && npm run verify:contracts`.
-Offer a commit (`feat(<change>): contract`) per rule 6.
+Commit (`feat(<change>): contract`, rule 6).
 
 ## P3 Implement (parallel, background)
 Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migrations) vs frontend
@@ -133,7 +166,7 @@ Split tasks.md by owner: backend (domain/application/adapters/bootstrap/migratio
   counts as a TDD waiver unless "Mutation check" reads `0 not killed`; any survivor it lists sends the
   batch back), tick the tasks, log decisions/deviations/waivers, tell the user.
 - A spec↔contract or spec↔design gap reported mid-run: decide if it is mechanical (route the fix by
-  SendMessage to the running agent) or a product decision (ask the user first). Log it. Contract
+  SendMessage to the running agent) or a product decision (reopen G1 per "Two gates"). Log it. Contract
   file changes trigger rule 11.
 - Unfinished tasks → SendMessage the same agent (keeps its context) rather than a new spawn.
 
@@ -147,7 +180,7 @@ reports. Its only job is removal within those files:
 - dead code, duplicated helpers (reuse the existing one), comments that restate code, defensive code for
   cases that cannot happen (cite why; if unsure, keep it and list it);
 - docs or tasks the change made obsolete: report them, do not edit them (docs go to docs-keeper in P4;
-  you strike obsolete tasks in `tasks.md`, a scope change, so ask per rule 7).
+  you strike obsolete tasks in `tasks.md` with the reason, and list them in the PR).
 No behaviour change and no new features; tests that lock a spec scenario stay. The narrow loop of every
 touched test class must stay green (it is a refactor step: no red needed, not a TDD waiver). Friction
 outside those files is logged as an architecture candidate (format in P7), not fixed. The Agent Report adds
@@ -170,7 +203,7 @@ The full backend suite (integration + e2e) runs in CI on the PR. CI also runs th
 stays here so frontend failures are caught before the P5 commit and before any PR exists. Failures → route to the owning implementer via SendMessage with the failing output; re-run only the
 failing loop narrowly, then the full command once at the end. Tick the Final verification tasks that
 these commands cover (frontend suite, contract/SDD alignment). Leave the "full `cd backend && mvn test`"
-task unticked until P8 (rule 4).
+task unticked until P8/P9 (rule 4).
 **Commit** (rule 6: Conventional Commit; body lists every "Tests NOT seen red" entry as a TDD waiver),
 then go straight on to P6 without asking.
 
@@ -181,20 +214,13 @@ Spawn `independent-reviewer` with ONLY: diff path, change dir path, base ref. It
 `/opsx:verify` spec↔code checklist. **Do not** pass
 implementer reports, the log, or your opinions.
 
-**Proof** shows the reviewer that the main scenarios work on the running stack. It runs when at least one
-main scenario is observable there (UI, HTTP, broker message, DB row, metric). It is skipped for internal-only
-changes (refactors, docs, test-only); tell the user why. `--skip-proof` / `--force-proof` override.
-1. **Pick the main scenarios** from the delta specs: 3–6 that carry the change's purpose, in plain words
-   with their spec reference. All other scenarios stay covered by tests and are listed only in the PR details.
-2. **Ask the user once**: stack permission (reuse running / may start / may restart; restart needs explicit
-   approval, rule 3), and, **only if a main scenario is about failure handling** (DLQ, retries, outbox
-   relay, "silence is never terminal"), whether faults may be injected (the agent pauses the broker and
-   always restores it). Default: no faults; those scenarios then cite their e2e test.
-3. Spawn `proof-capturer` with: change dir, the main scenarios, evidence dir `.scratch/proof/<change>/`,
-   stack permission, fault permission (`none` | `may-inject-faults`). It writes `proof.md`, the PR-ready
-   scenario table. Playwright lives permanently at `~/.cache/mmx-proof`; if the agent reports it missing,
-   ask the user before reinstalling. While proof captures, nothing may compile or edit frontend sources.
-   Proof replaces Cypress for evidence; Cypress runs only if a task explicitly asks for it.
+**Proof** (per the G1 proof plan) shows the reviewer and the user at G2 that the main scenarios work on the
+running stack. Spawn `proof-capturer` alongside the reviewer with: change dir, the G1 main scenarios,
+evidence dir `.scratch/proof/<change>/`, the G1 stack permission and fault permission (`none` |
+`may-inject-faults`). It writes `proof.md`, the PR-ready scenario table. Playwright lives permanently at
+`~/.cache/mmx-proof`; if the agent reports it missing, reinstall it there and re-spawn. While proof
+captures, nothing may compile or edit frontend sources. Proof replaces Cypress for evidence; Cypress runs
+only if a task explicitly asks for it.
 
 ## P7 Triage (fix policy, no question)
 Check every finding yourself: read the cited `file:line` and the spec requirement it names. Mark each as
@@ -204,56 +230,62 @@ verified, false positive (with the reason), or unclear. Then apply this policy w
 - **Minor**: fix only when the fix is small: one or two files, about 20 changed lines, and no contract,
   migration, spec or public API change. Otherwise leave it unfixed.
 - **False positive**: do not fix; log the reason.
-- **Product decision** (the fix would change the spec, a contract or agreed behaviour): the only P7
-  question. Ask the user about all of them in one message and wait only for those.
+- **Product decision** (the fix would change the spec, a contract or agreed behaviour): do not fix; it
+  goes to the PR's "Decisions for you" (see "Two gates").
 Route fixes to the owning implementer (SendMessage if still addressable, else a fresh spawn with the finding
 text) under strict TDD, as for any bug fix. One fix round only: no second review. If backend code changed,
 re-run P5 once. Log each finding with its verdict and outcome (fixed / not fixed + why) in `log.md`, and
 tell the user in one progress line what was fixed and what was not. Proof was captured before the fixes:
-note any fix that touches a proven scenario. Tick the manual-check task only if the proof evidence shows
+if a fix touches a proven scenario and the stack permission allows it, re-spawn `proof-capturer` for just
+those scenarios; otherwise note it for the PR. Tick the manual-check task only if the proof evidence shows
 it. Commit the fixes (rule 6).
 Friction outside this change's scope (a shallow module, a seam leaking details), whether from the reviewer
 or seen by you, is not fixed here: log it in `log.md` as "Architecture candidate [risk|tidiness]: <area> —
 <one line>". **Risk** means it could cause an incident, data loss or a broken invariant in production
 (e.g. a shared thread that stalls a relay); everything else is **tidiness**.
 
-## P8 Ship
+## P8 Ship (no question)
 Append the cost summary to the log:
 `COST runs=<n> rounds=<n> retries=<n> fixed=<n>/<found> deleted=<n> diff=+<a>/-<d>` (diff from `git diff --shortstat BASE`).
-**File the architecture candidates** from the log, so the next change's spec-author sees them (P1). One
-file each, `.scratch/architecture-deepening/candidates/<area-slug>.md`, in the issue-tracker format
-(`docs/agents/issue-tracker.md`): `Status: needs-triage`, `Kind: risk|tidiness`, `Found: <date> in <change>`,
-the modules/files, and the problem in a few lines. If the file exists, append under `## Comments` instead.
-`.scratch/` is gitignored: after the user's P8 answer, `git add -f` them and commit
-(`docs(<change>): architecture candidates`, rule 6) before any push, so every worktree and the PR carry them.
-**What ran without asking**: the commits since BASE (`git log --oneline BASE..HEAD`) and the P7 outcome
-(fixed / not fixed per severity), one line each.
-**Read these first**: before the question, list the 2–4 places the user should read themselves before
-approving (`file:line` or design decision, one line each on why), picked from the review fixes P7 made
-without asking, review findings left unfixed, design deviations and TDD waivers, riskiest first. Just
-the list; it is not a gate.
-Then ask the user one question: (a) push `feat/<change>` and open a PR against `main`, or (b) no PR.
-Say in that question that the proof evidence (screenshots, transcripts) is published publicly with the PR.
-If a filed candidate is a **risk**, the same message asks, per risk: fix next (a follow-up change;
-`Status: ready-for-agent`), later (stays `needs-triage`), or accept (`Status: wontfix` plus an
-`Accepted because: <user's reason>` line). Update the candidate files to match before committing them.
-- (a) After "yes":
-  1. If proof ran: `.claude/skills/orchestrate/publish-proof.sh <change> .scratch/proof/<change>/` pushes the
-     evidence to the never-merged `proof` branch and prints `proof.md` with pinned links.
-  2. Write the PR body from `.github/pull_request_template.md`, for a reader with ~5 minutes and no
-     implementation context. Use CONTEXT.md terms; no class or method names above `<details>`.
-     - **What & why**: 2–3 lines from proposal.md, plus the spec link.
-     - **How it works**: 4–7 bullets of logic from design.md and the delta specs; one small mermaid diagram
-       only for a flow worth seeing.
-     - **Main scenarios: proven**: the pinned `proof.md` table; without proof, the same table citing tests.
-     - **Not proven / watch out**: proof gaps, changed behaviour for existing users, TDD waivers, review
-       findings not fixed (with why), and fixes made after the proof ran that touch a proven scenario.
-     - **Details** (collapsed): tasks, other scenarios and their tests, review verdict, verification commands.
-  3. Push the branch, `gh pr create --base main --body-file <file>`, record the URL in the log header.
-  4. Tell the user they can type `/ship` or `/steward` to watch CI. When CI reports, tick the full
-     `mvn test` task only if the three backend CI jobs (fast, integration, e2e) are green (the frontend job
-     confirms the P5 frontend run); route failures to the owning implementer (fresh spawn, rule 10).
-- (b) Run `cd backend && mvn test` (full reactor) yourself once; tick the task on green.
-Never merge. Suggest `/opsx:archive <change>` as the next step; do not run it unasked. If tidiness
-candidates were filed, list them and suggest `/improve-codebase-architecture <area>` (only the user can
-start it).
+1. **File the architecture candidates** from the log, so the next change's spec-author sees them (P1). One
+   file each, `.scratch/architecture-deepening/candidates/<area-slug>.md`, in the issue-tracker format
+   (`docs/agents/issue-tracker.md`): `Status: needs-triage`, `Kind: risk|tidiness`, `Found: <date> in <change>`,
+   the modules/files, and the problem in a few lines. If the file exists, append under `## Comments` instead.
+   `.scratch/` is gitignored: `git add -f` them and commit (`docs(<change>): architecture candidates`,
+   rule 6), so every worktree and the PR carry them. Risk candidates go to the PR's "Decisions for you".
+2. If proof ran: `.claude/skills/orchestrate/publish-proof.sh <change> .scratch/proof/<change>/` pushes the
+   evidence to the never-merged `proof` branch and prints `proof.md` with pinned links.
+3. Write the PR body from `.github/pull_request_template.md`. It is the G2 briefing: a reader with ~5
+   minutes and no implementation context validates the proof and merges from it alone. Use CONTEXT.md
+   terms; no class or method names above `<details>`.
+   - **What & why**: 2–3 lines from proposal.md, plus the spec link.
+   - **How it works**: 4–7 bullets of logic from design.md and the delta specs; one small mermaid diagram
+     only for a flow worth seeing.
+   - **Main scenarios: proven**: the pinned `proof.md` table; without proof, the same table citing tests.
+   - **Not proven / watch out**: proof gaps, changed behaviour for existing users, TDD waivers, review
+     findings not fixed (with why), fixes made after the proof ran that touch a proven scenario and were
+     not re-proven, the P0 stash ref, tasks struck in P3b.
+   - **Decisions for you** (add this section only when non-empty, after "Not proven"): first, **Read these
+     first**: the 2–4 places to read before merging (`file:line` or design decision, one line each on why),
+     riskiest first, from P7 fixes, unfixed findings, design deviations and TDD waivers; then each product
+     decision P7 left unfixed; then, per risk candidate, the choice fix next (follow-up change,
+     `Status: ready-for-agent`) / later (stays `needs-triage`) / accept (`Status: wontfix` plus
+     `Accepted because: <reason>`), which the user answers in a PR comment.
+   - **Details** (collapsed): tasks, other scenarios and their tests, review verdict, what ran without
+     asking (`git log --oneline BASE..HEAD`, the P7 outcome per severity), verification commands.
+4. Push the branch, `gh pr create --base main --body-file <file>`, record the URL in the log header.
+   If the push or `gh` fails, run `cd backend && mvn test` (full reactor) yourself once, tick the task on
+   green, and report the failure (a hard failure, see "Two gates").
+
+## P9 CI watch (background, no question)
+Run `gh pr checks <url> --watch --fail-fast` with `run_in_background: true` and wait for its notification.
+- Red: read the failing job's log (`gh run view <run-id> --log-failed`), route the failure to the owning
+  implementer (fresh spawn, rule 10) under strict TDD, commit (rule 6), push, and watch again. After two
+  red rounds, stop fixing: comment the failure on the PR, log it, and report it.
+- Green: tick the full `mvn test` task only if the three backend CI jobs (fast, integration, e2e) are
+  green (the frontend job confirms the P5 frontend run); commit and push the tick.
+
+Then end the run with one message: the PR URL, "ready for your merge (G2)", and the count of items under
+"Decisions for you". Suggest the user-started next steps: `/retro` after merge (its primary source is
+`.scratch/orchestrate/<change>/log.md`, especially the FRICTION lines), `/opsx:archive <change>`, and, if
+tidiness candidates were filed, `/improve-codebase-architecture <area>`.
