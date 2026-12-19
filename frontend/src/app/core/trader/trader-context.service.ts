@@ -13,6 +13,7 @@ export interface UserScope {
 const DEFAULT_USER_ID = 'demo-trader';
 
 /** Pre-load fallback for the active scope only; held scopes always come from the server. */
+// eslint-disable-next-line no-restricted-syntax -- pre-load fallback only; the server's scope replaces it
 const DEFAULT_ACTIVE_SCOPE: UserScope = { legalEntityCode: 'LOC', role: 'TRADER' };
 
 /**

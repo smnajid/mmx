@@ -48,7 +48,7 @@ into the practice files and keep the story here.
   This is the second escape of "the UI hard-codes reference data the server owns"; the first
   was the 2026-12-12 entry on hard-coded held scopes.
 - **Fix.** One server-side query of the hub's TradingClients feeds both the picker and the
-  create rule. Because the class repeated, a gate was added: `npm run check:hardcoded-codes`,
+  create rule. Because the class repeated, a gate was added (now the ESLint rule behind `npm run lint`),
   run by `pretest` and so by CI's frontend job, plus a reviewer-checklist line.
 - **Rule.** A picker over server-owned reference data reads its options from the server, and
   the server enforces the same set. When a class escapes twice, gate it.

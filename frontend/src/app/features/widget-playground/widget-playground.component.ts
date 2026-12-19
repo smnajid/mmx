@@ -469,6 +469,7 @@ export class WidgetPlaygroundComponent {
   private readonly http = inject(HttpClient);
 
   apiBaseUrl = '';
+  // eslint-disable-next-line no-restricted-syntax -- dev harness default, editable in the playground form
   legalEntityCode = 'LOC';
   portfolioNumber = 'PF-PLAYGROUND';
   orderType: '' | 'TERM' | 'ON_CALL' = '';

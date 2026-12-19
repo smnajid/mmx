@@ -50,7 +50,7 @@ cd backend && mvn test -pl mmx-bootstrap -am -Dtest=HexagonalArchitectureTest -D
 Frontend (run from `frontend/`; Node version is in `.nvmrc`):
 
 ```bash
-npm test                  # Vitest via ng test (pretest regenerates API + widget types)
+npm test                  # Vitest via ng test (pretest runs npm run lint, then regenerates API + widget types)
 npx ng test frontend --include='src/app/path/to/foo.spec.ts'   # single spec (project name required)
 npm run verify:contracts  # generate:api + typecheck; run after any contract change
 npm run e2e               # Cypress; the app must already be running

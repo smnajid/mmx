@@ -18,8 +18,9 @@ Review for, in priority order:
 2. **Correctness**: logic errors, null/empty cases, transaction boundaries, concurrency, routing
    invariant ("silence is never terminal"), hub vs client behaviour, scope from session not request.
 3. **Contract parity**: code ↔ openapi.yaml ↔ api-v1.md ↔ frontend usage; generated code not hand-edited.
-   Product code that hard-codes domain codes the server owns (LegalEntity, institution or currency
-   values, including scalar defaults) instead of reading them through the contract is a finding.
+   `npm run lint` already fails on server-owned codes (LegalEntity, institution, currency) used as
+   data in TS. Flag what it cannot see: a new `eslint-disable … no-restricted-syntax` without a
+   sound reason, and such values hard-coded in HTML templates or in shapes the rule misses.
 4. **Architecture**: hexagonal direction, controllers thin (port.in + exception only), rules in application.
 5. **Tests**: each behaviour has a test at the narrowest level; exactly one category tag per class;
    tests that would pass for the wrong reason.

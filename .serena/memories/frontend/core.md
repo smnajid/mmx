@@ -27,7 +27,7 @@
 ## Tests
 - Unit: `*.spec.ts` beside components (Vitest via `ng test`).
 - Single spec: `npx ng test frontend --watch=false --include='src/app/…/x.spec.ts'` — the project name is required (two projects; without it: "No tests found"). A TS error in ANY spec fails the whole build, so regenerated contract types that add a required field break unrelated spec fixtures.
-- `npm run check:hardcoded-codes` (a node:test self-test plus a scan of `src/app` and `projects`, skipping `*.spec.ts` and `generated/`) fails on array literals of three-letter uppercase codes in production TS. It is prepended to `pretest`, so `npm test` and CI's frontend job run it. `npx ng test` alone skips it.
+- `npm run lint` (ESLint, `eslint.config.mjs`; its rule is locked by `scripts/eslint-config.test.mjs`) fails on server-owned codes (`PAR`, `EUR`, `BI-01`) used as data in production TS: array elements, property values, field/variable initializers. Comparisons, call arguments and union types pass, so contract enum values like `'ALL'` are fine; `*.spec.ts` and `generated/` are skipped. A justified exception takes `// eslint-disable-next-line no-restricted-syntax -- <reason>`. It is prepended to `pretest`, so `npm test` and CI's frontend job run it. `npx ng test` alone skips it.
 - Gotcha: `ng test --include` with a directory glob picks up non-spec files; pass the exact spec path.
 - E2E: Cypress `frontend/cypress/e2e/trader-workflow.cy.ts` (requires running app).
 - Typecheck: `npm run typecheck` (tsc --noEmit -p tsconfig.app.json).
