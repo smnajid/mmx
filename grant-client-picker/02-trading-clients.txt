@@ -1,0 +1,11 @@
+# Scenario 2: trading-clients list
+## as LOC TRADER
+$ curl localhost:8080/api/v1/settings/delegated-grants/trading-clients
+[{"legalEntityCode":"CGD","organisationCode":"CGEG"},{"legalEntityCode":"PAR","organisationCode":"LODH"}]
+-> HTTP 200
+
+## as PAR CLIENT_REPRESENTATIVE
+$ curl localhost:8080/api/v1/settings/delegated-grants/trading-clients
+{"error":"UNAUTHORIZED_TRADER","message":"Delegated institution grants may only be managed by a Trader on the TradingHub","details":[]}
+-> HTTP 403
+

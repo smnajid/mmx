@@ -1,0 +1,9 @@
+{
+ "options": [
+  "Select…",
+  "CGD — CGEG",
+  "PAR — LODH"
+ ],
+ "selectedValue": "",
+ "pass": true
+}

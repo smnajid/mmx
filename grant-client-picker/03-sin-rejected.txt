@@ -1,0 +1,9 @@
+# Scenario 3: SIN refused
+$ curl -X POST localhost:8080/api/v1/settings/delegated-grants -d {"hubInstitutionCode":"BL-01","clientLegalEntityCode":"SIN","currency":"EUR","enabledTenors":["3M"],"enabledNoticePeriods":[]}
+{"error":"VALIDATION_ERROR","message":"Client SIN is not a TradingClient of this hub"}
+-> HTTP 400
+
+$ curl localhost:8080/api/v1/settings/delegated-grants/BL-01/SIN/EUR
+{"error":"GRANT_NOT_FOUND","message":"Delegated institution grant not found for key DelegatedGrantKey[hubInstitutionCode=BL-01, clientLegalEntityCode=SIN, currency=EUR]"}
+-> HTTP 404
+

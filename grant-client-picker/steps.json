@@ -1,0 +1,34 @@
+[
+ {
+  "n": 1,
+  "scenario": "Form offers CGD, PAR; no SIN; none selected",
+  "evidence": "01-form-options.png / 01-options.txt",
+  "expected": "options [CGD \u2014 CGEG, PAR \u2014 LODH], value ''",
+  "observed": "options: Select\u2026, CGD \u2014 CGEG, PAR \u2014 LODH; value ''",
+  "result": "PASS"
+ },
+ {
+  "n": 2,
+  "scenario": "LOC Trader 200 [CGD/CGEG, PAR/LODH]; PAR client rep 403",
+  "evidence": "02-trading-clients.txt",
+  "expected": "200 / 403",
+  "observed": "200 list as expected / 403 UNAUTHORIZED_TRADER",
+  "result": "PASS"
+ },
+ {
+  "n": 3,
+  "scenario": "SIN create 400 VALIDATION_ERROR; GET 404",
+  "evidence": "03-sin-rejected.txt",
+  "expected": "400 then 404",
+  "observed": "400 VALIDATION_ERROR / 404 GRANT_NOT_FOUND",
+  "result": "PASS"
+ },
+ {
+  "n": 4,
+  "scenario": "CGD grant created via UI, listed",
+  "evidence": "04-grant-created.png / 04-create-cgd-grant.txt",
+  "expected": "201 and listed",
+  "observed": "201; list row BL-01 CGD EUR 3M ACTIVE",
+  "result": "PASS"
+ }
+]

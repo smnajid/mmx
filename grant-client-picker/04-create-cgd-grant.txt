@@ -1,0 +1,5 @@
+UI form submit -> POST /api/v1/settings/delegated-grants
+HTTP 201
+{"hubInstitutionCode":"BL-01","clientLegalEntityCode":"CGD","currency":"EUR","enabledTenors":["3M"],"enabledNoticePeriods":[],"active":true}
+
+List row after redirect: BL-01 CGD EUR 3M — ACTIVE Edit
