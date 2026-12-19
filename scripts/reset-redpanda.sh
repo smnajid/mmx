@@ -11,7 +11,11 @@ docker compose up -d
 echo "Waiting for redpanda to become healthy..."
 for i in $(seq 1 30); do
   status=$(docker inspect mmx-redpanda --format '{{.State.Health.Status}}' 2>/dev/null || echo "missing")
-  [ "$status" = "healthy" ] && echo "Redpanda healthy." && exit 0
+  if [ "$status" = "healthy" ]; then
+    echo "Redpanda healthy."
+    ./scripts/enable-topic-auto-create.sh
+    exit 0
+  fi
   sleep 2
 done
 echo "ERROR: redpanda did not become healthy in 60s" >&2

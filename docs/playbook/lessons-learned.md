@@ -7,6 +7,22 @@ into the practice files and keep the story here.
 
 ---
 
+### 2026-12-19: A reset script treated the symptom for months; a tool's exit 0 hid a no-op
+
+- **What happened.** The local Redpanda kept going unhealthy with `_schemas ... offset_out_of_range`,
+  and `reset-redpanda.sh` blamed "disk-full log eviction". The disk was 70% full. The real cause:
+  dev-container mode turns topic auto-create on, auto-create beats the Schema Registry to creating
+  `_schemas`, so the topic got the default `delete` policy with 7-day retention, and the registry's
+  records aged out a week after every reset. A first fix (`rpk topic alter-config ... compact`) was
+  refused by Redpanda, which protects `_schemas`, yet `rpk` exited 0, so the `|| warn` guard would
+  never have fired.
+- **Fix.** Fresh volumes start with auto-create off, so the registry creates `_schemas` compacted;
+  `scripts/enable-topic-auto-create.sh` switches it back on and reads the settings back. The cause was
+  proven by comparing two throwaway containers, auto-create on vs off, before any script changed.
+- **Rule.** When the same reset fixes the same failure again and again, find what recreates the
+  failure before writing a better reset. Verify a change by reading back the resulting state, never
+  by the tool's exit code. Prove the cause on a throwaway copy before changing shared setup.
+
 ### 2026-12-18: The UI hard-coded reference data the server owns, again
 
 - **What happened.** The delegated-grants form offered a hard-coded `['PAR', 'SIN']`. The
