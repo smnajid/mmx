@@ -81,7 +81,7 @@ Each "Write failing …" task names its scoped command. The "Implement … until
 
   Command: `cd backend && mvn test -pl mmx-bootstrap -am -Dtest=DelegatedGrantsRestApiIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. It stays red (bootstrap does not compile) until 4.4 wires the new constructor argument.
 - [x] 4.4 [backend/bootstrap] Pass `LegalEntityRepository` to `ManageDelegatedGrantsService` in `DelegatedGrantsModuleConfiguration` until 4.3 is green. Compile gate first: `cd backend && mvn -q -pl mmx-bootstrap -am compile -DskipTests`.
-- [ ] 4.5 [docs] Update the `DelegatedGrantsController` row in `docs/agents/codebase-map.md` to show `/api/v1/settings/delegated-grants` including `GET …/trading-clients` (hub TradingClients, Trader-only). Update Serena `mem:backend/core` only if it lists grant endpoints. Verify by reading the row.
+- [x] 4.5 [docs] Update the `DelegatedGrantsController` row in `docs/agents/codebase-map.md` to show `/api/v1/settings/delegated-grants` including `GET …/trading-clients` (hub TradingClients, Trader-only). Update Serena `mem:backend/core` only if it lists grant endpoints. Verify by reading the row.
 
 ## 5. Delegated grants form — [frontend]
 
@@ -97,16 +97,16 @@ Each "Write failing …" task names its scoped command. The "Implement … until
   - in `delegated-grants-form.component.ts`: delete `CLIENT_CODES` and the `'PAR'` default (`clientLegalEntityCode: ['', Validators.required]`), add a `tradingClients` signal filled by `loadCreateForm()`'s `forkJoin`, and render the placeholder plus one `{{ legalEntityCode }} — {{ organisationCode }}` option per entry.
 
   Then `cd frontend && npm run typecheck`.
-- [ ] 5.3 [docs] Update Serena `mem:frontend/core` only if it describes the delegated-grants form's client choices. Verify by reading the entry, or note "no change needed" in the task log.
+- [x] 5.3 [docs] Update Serena `mem:frontend/core` only if it describes the delegated-grants form's client choices. Verify by reading the entry, or note "no change needed" in the task log.
 
 ## 6. Escaped-defect remedy (gate + checklist + lesson) — [docs], [frontend]
 
-- [ ] 6.1 [docs] Add one line to the "Correctness" or "Contract parity" item of `.claude/agents/independent-reviewer.md` (the user approved this edit): product code that hard-codes domain codes the server owns (LegalEntity, institution or currency values, including scalar defaults) instead of reading them through the contract is a finding. Verify the line is present and the file's structure is unchanged.
-- [ ] 6.2 [docs] Add a dated entry (2026-12-18, newest first) to `docs/playbook/lessons-learned.md`. Use the What happened / Fix / Rule format from the adoption kit, and link engineering §6.4 and §6.5. Verify the format matches the neighbouring entries.
+- [x] 6.1 [docs] Add one line to the "Correctness" or "Contract parity" item of `.claude/agents/independent-reviewer.md` (the user approved this edit): product code that hard-codes domain codes the server owns (LegalEntity, institution or currency values, including scalar defaults) instead of reading them through the contract is a finding. Verify the line is present and the file's structure is unchanged.
+- [x] 6.2 [docs] Add a dated entry (2026-12-18, newest first) to `docs/playbook/lessons-learned.md`. Use the What happened / Fix / Rule format from the adoption kit, and link engineering §6.4 and §6.5. Verify the format matches the neighbouring entries.
   - What happened: demo codes (`PAR`, `SIN`) in the grant form; the cross-org `CGD` was never offered; the backend accepted any code. This is the **second** escape of "the UI hard-codes reference data the server owns"; the first was the 2026-12-12 entry "The UI enforced a rule the server didn't" (hard-coded held scopes).
   - Fix: one server-side query feeds both the picker and the create rule. Because the class repeated, a gate was added: `npm run check:hardcoded-codes`, run by `pretest` in CI's frontend job, plus the reviewer-checklist line.
   - Rule: a picker over server-owned reference data reads its options from the server, and the server enforces the same set. When a class escapes twice, gate it.
-- [ ] 6.3 [frontend] Add the gate (design D6). Red run before 5.2, green run after it.
+- [x] 6.3 [frontend] Add the gate (design D6). Red run before 5.2, green run after it.
   - **Write first:** `frontend/scripts/check-hardcoded-codes.test.mjs` (`node:test`, inline cases).
     - Flagged: `['PAR', 'SIN']`, and a multi-line `['EUR',\n  'USD',\n]`.
     - Not flagged: the same list under a `*.spec.ts` path, the same list under a `generated/` path, `['1M', '3M']`, and `['PAR', Validators.required]`.
@@ -120,8 +120,8 @@ Each "Write failing …" task names its scoped command. The "Implement … until
 ## 7. Final verification
 
 - [ ] 7.1 Run full `cd backend && mvn test` — all modules green
-- [ ] 7.2 Run `npm run test` in `frontend/` — green
-- [ ] 7.3 Run `cd frontend && npm run verify:contracts` and `openspec validate --all --strict` — both green. Re-read `openapi.yaml` against `api-v1.md` for contract 006.
+- [x] 7.2 Run `npm run test` in `frontend/` — green
+- [x] 7.3 Run `cd frontend && npm run verify:contracts` and `openspec validate --all --strict` — both green. Re-read `openapi.yaml` against `api-v1.md` for contract 006.
 - [ ] 7.4 Manual check on the running LODH stack (`./mmx-cross-org-start.sh --frontend`, or the `run-mmx` skill):
   - As `demo-trader` scoped to `LOC`·Trader, `http://localhost:4200/settings/delegated-grants/new` offers "Client legal entity" `CGD — CGEG` and `PAR — LODH`, with nothing pre-selected and no `SIN`.
   - Creating a grant for `CGD` succeeds.

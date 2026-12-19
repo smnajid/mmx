@@ -147,7 +147,7 @@ Tier 2 enforces REST adapters depend on `application.port.in` (not `application.
 | `InstitutionSettingsController` | `/api/v1/settings/institutions` | 004 |
 | `TermRateSettingsController` | `/api/v1/settings/term-rates` | 005 |
 | `OnCallRateTraderController` | Trader on-call rate curves | 002 |
-| `DelegatedGrantsController` | `/api/v1/settings/delegated-grants` | 006 `DelegatedGrantsApi` |
+| `DelegatedGrantsController` | `/api/v1/settings/delegated-grants` (incl. `GET …/trading-clients`: hub TradingClients, Trader-only) | 006 `DelegatedGrantsApi` |
 | `GlobalAccountsController` | `/api/v1/settings/global-accounts` | **no contract yet** |
 | `OnCallRateConfirmationCallbackController` | Back-office rate confirm callback | 002 (callback path) |
 | `BackOfficeAccountingCallbackController` | Order accounted callback | 002 (callback path) |
