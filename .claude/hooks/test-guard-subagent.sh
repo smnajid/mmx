@@ -28,6 +28,13 @@ check allow backend Bash "cd backend && mvn test -pl mmx-adapter-out-persistence
 check allow backend Bash "cd backend && mvn --projects mmx-domain test -Dtest=Foo"
 check allow backend Bash "cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests"
 check allow backend Bash "cd backend && mvn test -pl mmx-domain -Dtest=Foo && npm install"
+# mutation-changed.py runs Maven (PIT) itself: backend-only, like mvn
+check allow backend Bash "scripts/mutation-changed.py"
+check allow backend Bash "python3 scripts/mutation-changed.py origin/main"
+check block frontend Bash "scripts/mutation-changed.py"
+check block docs Bash "python3 -I scripts/mutation-changed.py"
+check block frontend Bash "cd scripts && ./mutation-changed.py"
+check allow frontend Bash "python3 scripts/test-mutation-changed.py"
 check allow backend Bash "git commit -m 'run mvn test later'"
 check allow backend Bash "grep -rn 'mvn test' AGENTS.md"
 check allow backend Bash "mvn -v"

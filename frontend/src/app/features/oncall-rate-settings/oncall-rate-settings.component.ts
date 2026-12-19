@@ -286,6 +286,7 @@ export class OnCallRateSettingsComponent implements OnInit {
   private readonly selectedCurvePointKey = signal<string | null>(null);
 
   addForm: AddOnCallRateRequest = {
+    // eslint-disable-next-line no-restricted-syntax -- pre-existing; see .scratch/architecture-deepening/candidates/oncall-currency-free-text.md
     currency: 'EUR',
     noticePeriod: '24H',
     rate: 0,
