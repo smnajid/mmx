@@ -7,6 +7,23 @@ into the practice files and keep the story here.
 
 ---
 
+### 2026-12-19: Each guardrail was cut to the bug's shape, not to the bug's class
+
+- **What happened.** Twice in a row, a guardrail built from one bug fitted that bug and little
+  else. The grant-client-picker gate was a regex for arrays of three-letter codes. It missed the
+  scalar `'PAR'` default nine lines further down the same form. The retro's replacement for hand
+  mutations was a PIT script for the domain and application modules. A side agent pointed out
+  that the one weak test the change actually had was a persistence test of a Spring Data derived
+  query, which PIT cannot mutate at all.
+- **Fix.** An ESLint rule that matches the class (a server-owned code used as data), checked
+  against the old form: it flags both lines. The PIT script's scope is now written next to it,
+  and outside that scope agents break the behaviour by hand.
+- **Rule.** Before trusting a guardrail, run it against variants of the bug: other shapes of
+  the same mistake, and the place where the bug really happened. Write the scope next to the
+  guardrail, so nobody assumes it covers more than it does.
+  ([engineering §6.4](engineering-practices.md#64-enforce-in-proportion-to-the-cost-of-failure),
+  [§6.5](engineering-practices.md#65-fix-the-escape-not-just-the-bug))
+
 ### 2026-12-19: Every red was a compile error, so no test had been seen catching a bug
 
 - **What happened.** In grant-client-picker, each new backend test was "red first", but only
