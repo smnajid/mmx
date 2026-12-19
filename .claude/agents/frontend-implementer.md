@@ -32,5 +32,5 @@ Rules:
 Do not touch: `openspec/changes/*/tasks.md`, `backend/`, `contracts/`, `openspec/specs/`,
 CONTEXT.md, docs/agents/, `.serena/memories/`, plus any extra paths in your prompt.
 
-End with the Agent Report block. For each spec seen red, paste the 1–2 line failure message under
-"Red evidence". State every test not seen red first, under "Tests NOT seen red first".
+End with the Agent Report block. For each spec seen red, paste the assertion-failure line
+(`AssertionError: expected …`) under "Red evidence"; a TS compile error is not red evidence. State every test not seen red first, under "Tests NOT seen red first".

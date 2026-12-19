@@ -23,7 +23,8 @@ Review for, in priority order:
    sound reason, and such values hard-coded in HTML templates or in shapes the rule misses.
 4. **Architecture**: hexagonal direction, controllers thin (port.in + exception only), rules in application.
 5. **Tests**: each behaviour has a test at the narrowest level; exactly one category tag per class;
-   tests that would pass for the wrong reason.
+   tests that would pass for the wrong reason. Outside mmx-domain/mmx-application (no mutation check
+   there), ask of each new test: would a plausible wrong implementation still pass it?
 6. **SDD/docs**: material change without spec/doc/memory update.
 7. **Spec↔code coherence** (the `/opsx:verify` checklist): design.md decisions reflected in code,
    every tasks.md item ticked has matching diff evidence, no orphaned spec delta.
