@@ -296,4 +296,77 @@ describe('OrderDetailsComponent', () => {
     expect(text).not.toContain('Assign to me');
     expect(text).not.toContain('Record execution');
   });
+
+  describe('rejection origin', () => {
+    function entry(label: string): HTMLElement | null {
+      const dts = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('dt'));
+      const dt = dts.find((d) => d.textContent?.trim() === label);
+      return (dt?.nextElementSibling as HTMLElement | null) ?? null;
+    }
+
+    async function open(role: 'TRADER' | 'CLIENT_REPRESENTATIVE', overrides: Partial<OrderDetails>) {
+      scopeRole.set(role);
+      getOrderDetails.mockReturnValue(of(stubDetails(overrides)));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('shows "Refused by hub trader" to a ClientRepresentative, just above the reason', async () => {
+      await open('CLIENT_REPRESENTATIVE', {
+        status: OrderStatus.REJECTED,
+        rejectionOrigin: 'TRADER',
+        rejectionReason: 'Desk declined',
+      });
+      const dd = entry('Rejection origin');
+      expect(dd?.textContent?.trim()).toBe('Refused by hub trader');
+      expect(dd?.nextElementSibling?.textContent?.trim()).toBe('Rejection reason');
+      expect(entry('Rejection reason')?.textContent?.trim()).toBe('Desk declined');
+    });
+
+    it('shows "Routing failed" for a ROUTING_FAILURE reject', async () => {
+      await open('CLIENT_REPRESENTATIVE', {
+        status: OrderStatus.REJECTED,
+        rejectionOrigin: 'ROUTING_FAILURE',
+        rejectionReason: 'Routing failure: no grant',
+      });
+      expect(entry('Rejection origin')?.textContent?.trim()).toBe('Routing failed');
+      expect(entry('Rejection reason')?.textContent?.trim()).toBe('Routing failure: no grant');
+    });
+
+    it('shows "Origin not recorded" when the origin is null', async () => {
+      await open('CLIENT_REPRESENTATIVE', {
+        status: OrderStatus.REJECTED,
+        rejectionOrigin: null,
+        rejectionReason: 'Old reject',
+      });
+      expect(entry('Rejection origin')?.textContent?.trim()).toBe('Origin not recorded');
+      expect(entry('Rejection reason')?.textContent?.trim()).toBe('Old reject');
+    });
+
+    it('shows the origin even when the reason is empty', async () => {
+      await open('CLIENT_REPRESENTATIVE', {
+        status: OrderStatus.REJECTED,
+        rejectionOrigin: 'TRADER',
+        rejectionReason: null,
+      });
+      expect(entry('Rejection origin')?.textContent?.trim()).toBe('Refused by hub trader');
+      expect(entry('Rejection reason')).toBeNull();
+    });
+
+    it('shows no origin entry on a ROUTED order', async () => {
+      await open('CLIENT_REPRESENTATIVE', { status: OrderStatus.ROUTED, rejectionOrigin: 'TRADER' });
+      expect(entry('Rejection origin')).toBeNull();
+    });
+
+    it('does not show the origin entry to a Trader, who still sees the reason', async () => {
+      await open('TRADER', {
+        status: OrderStatus.REJECTED,
+        rejectionOrigin: 'TRADER',
+        rejectionReason: 'Desk declined',
+      });
+      expect(entry('Rejection origin')).toBeNull();
+      expect(entry('Rejection reason')?.textContent?.trim()).toBe('Desk declined');
+    });
+  });
 });

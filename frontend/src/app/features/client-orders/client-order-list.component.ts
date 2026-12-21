@@ -7,6 +7,7 @@ import { OrderApiService } from '../../core/api/order-api.service';
 import { formatHttpError } from '../../core/http/format-http-error';
 import type { ClientOrderSummary } from '../../core/models/order.model';
 import { OrderStatus } from '../../core/models/order-status.enum';
+import { rejectionOriginLabel } from '../../core/models/rejection-origin';
 import { OrderType } from '../../core/models/order-type.enum';
 import { TraderContextService } from '../../core/trader/trader-context.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
@@ -102,7 +103,14 @@ const PAGE_SIZE = 20;
                       —
                     }
                   </td>
-                  <td>{{ row.rejectionReason || '—' }}</td>
+                  <td>
+                    @if (row.status === rejected) {
+                      <span class="rejection-origin" [attr.data-origin]="row.rejectionOrigin ?? 'UNKNOWN'">{{
+                        originLabel(row.rejectionOrigin)
+                      }}</span>
+                    }
+                    {{ row.rejectionReason || '—' }}
+                  </td>
                 </tr>
               }
             </tbody>
@@ -293,6 +301,20 @@ const PAGE_SIZE = 20;
       color: var(--mmx-text-muted);
     }
 
+    .rejection-origin {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--mmx-text-muted);
+    }
+
+    .rejection-origin[data-origin='ROUTING_FAILURE'] {
+      color: var(--mmx-accent);
+    }
+
     .pager {
       display: flex;
       align-items: center;
@@ -327,6 +349,8 @@ export class ClientOrderListComponent {
 
   readonly onCall = OrderType.ON_CALL;
   readonly term = OrderType.TERM;
+  readonly rejected = OrderStatus.REJECTED;
+  readonly originLabel = rejectionOriginLabel;
   readonly statuses: { value: OrderStatus; label: string }[] = [
     { value: OrderStatus.RECEIVED, label: 'Received' },
     { value: OrderStatus.ROUTED, label: 'Routed' },

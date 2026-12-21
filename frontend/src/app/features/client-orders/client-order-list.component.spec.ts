@@ -223,4 +223,68 @@ describe('ClientOrderListComponent', () => {
     expect(el().textContent).toContain('NEW-LE');
     expect(el().textContent).not.toContain('OLD-LE');
   });
+
+  describe('rejection origin', () => {
+    function reasonCell(index: number): HTMLElement {
+      const heads = Array.from(el().querySelectorAll('th')).map((th) => th.textContent?.trim());
+      const idx = heads.indexOf('Rejection reason');
+      expect(idx).toBeGreaterThanOrEqual(0);
+      return el().querySelectorAll('tbody tr')[index].querySelectorAll('td')[idx] as HTMLElement;
+    }
+
+    function load(rows: ClientOrderSummary[]) {
+      fixture.detectChanges();
+      expectList('ON_CALL').flush(page(rows));
+      fixture.detectChanges();
+    }
+
+    it('shows "Refused by hub trader" above the reason of a TRADER reject', () => {
+      load([row({ status: OrderStatus.REJECTED, rejectionOrigin: 'TRADER', rejectionReason: 'Desk declined' })]);
+      const cell = reasonCell(0);
+      const origin = cell.querySelector('.rejection-origin');
+      expect(origin?.textContent?.trim()).toBe('Refused by hub trader');
+      expect(cell.textContent).toContain('Desk declined');
+      expect(cell.textContent?.indexOf('Refused by hub trader')).toBeLessThan(
+        cell.textContent?.indexOf('Desk declined') ?? -1,
+      );
+    });
+
+    it('shows "Routing failed" above the reason of a ROUTING_FAILURE reject', () => {
+      load([
+        row({ status: OrderStatus.REJECTED, rejectionOrigin: 'ROUTING_FAILURE', rejectionReason: 'No grant' }),
+      ]);
+      const cell = reasonCell(0);
+      expect(cell.querySelector('.rejection-origin')?.textContent?.trim()).toBe('Routing failed');
+      expect(cell.textContent).toContain('No grant');
+    });
+
+    it('shows "Origin not recorded" for a REJECTED row whose origin is null', () => {
+      load([row({ status: OrderStatus.REJECTED, rejectionOrigin: null, rejectionReason: 'Old reject' })]);
+      const cell = reasonCell(0);
+      expect(cell.querySelector('.rejection-origin')?.textContent?.trim()).toBe('Origin not recorded');
+      expect(cell.textContent).toContain('Old reject');
+    });
+
+    it('shows "Origin not recorded" for a REJECTED row without the origin key', () => {
+      load([row({ status: OrderStatus.REJECTED, rejectionReason: 'Old reject' })]);
+      expect(reasonCell(0).querySelector('.rejection-origin')?.textContent?.trim()).toBe('Origin not recorded');
+    });
+
+    it('shows the origin even when the reason is empty', () => {
+      load([row({ status: OrderStatus.REJECTED, rejectionOrigin: 'TRADER', rejectionReason: null })]);
+      expect(reasonCell(0).querySelector('.rejection-origin')?.textContent?.trim()).toBe('Refused by hub trader');
+    });
+
+    it('shows no origin on a ROUTED row, even if the payload carries one', () => {
+      load([row({ status: OrderStatus.ROUTED, rejectionOrigin: 'TRADER' })]);
+      const cell = reasonCell(0);
+      expect(cell.querySelector('.rejection-origin')).toBeNull();
+      expect(cell.textContent?.trim()).toBe('—');
+    });
+
+    it('does not add a column', () => {
+      load([row()]);
+      expect(el().querySelectorAll('th').length).toBe(11);
+    });
+  });
 });
