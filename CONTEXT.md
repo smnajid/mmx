@@ -55,7 +55,7 @@ Role for an MMXUser who represents a **TradingClient**. Never sees the Desk; see
 _Avoid_: client user, settings user, onboarding officer.
 
 **Client order view**:
-Read-only list (and order detail) of the **client-side orders** of the active TradingClient scope, shown to a ClientRepresentative at `/client/orders` instead of the Desk; newest first, filterable by status, per OrderType. Shows the executed rate and rejection reason once the hub outcome is back. A Trader scope is refused (403).
+Read-only list (and order detail) of the **client-side orders** of the active TradingClient scope, shown to a ClientRepresentative at `/client/orders` instead of the Desk; newest first, filterable by status, per OrderType. Shows the executed rate and rejection reason once the hub outcome is back; a rejected order also shows its **rejection origin** (list and detail): "Refused by hub trader" (`TRADER`), "Routing failed" (`ROUTING_FAILURE`), or "Origin not recorded" (rejected before origin tracking), so a client rep can tell the two apart. A Trader's order detail does not show it. A Trader scope is refused (403).
 _Avoid_: client desk, client queue (the client has no desk).
 
 **Assignment**:

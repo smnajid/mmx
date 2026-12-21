@@ -12,9 +12,9 @@
 
 ## 3. Docs
 
-- [ ] 3.1 **[docs]** Add the rejection origin to the **Client order view** entry in `CONTEXT.md`
+- [x] 3.1 **[docs]** Add the rejection origin to the **Client order view** entry in `CONTEXT.md`
 
 ## 4. Final verification
 
-- [ ] 4.1 Run `npm run test` in `frontend/` — green
-- [ ] 4.2 `npm run verify:contracts` and `openspec validate --all --strict` — green
+- [x] 4.1 Run `npm run test` in `frontend/` — green
+- [x] 4.2 `npm run verify:contracts` and `openspec validate --all --strict` — green
