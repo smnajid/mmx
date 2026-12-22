@@ -19,12 +19,12 @@
 ## 4. REST adapter — populate the fields
 
 - [ ] 4.1 **[adapter-in-rest]** Write failing cases in `OrderRestMapperTest`: an awaiting client-side order maps both fields together (`awaitingHubSince` = `createdAt`, `hubResponseOverdueAfter` = the status threshold); a hub-side `RECEIVED` order and an `EXECUTED` client-side order map **both as null**. Command: `mvn test -pl mmx-adapter-in-rest -Dtest=OrderRestMapperTest -DskipOpenApiGenerate=true`
-- [ ] 4.2 **[adapter-in-rest]** Inject `HubResponsePolicyQuery` into `OrderRestMapper` and set both fields from `order.awaitingHubSince()` in `toSummary` and `toDetails`, until green — the mapper must depend only on `application.port.in`
+- [ ] 4.2 **[adapter-in-rest]** Inject `HubResponsePolicyQuery` into `OrderRestMapper` and set both fields from `order.awaitingHubSince()` in `toSummary` and `toDetails`, until green — the mapper must depend only on `application.port.in`. `OrderRestMapper` has a no-arg constructor today, so the five other tests that call `new OrderRestMapper()` (`OrderUpdateControllerTest`, `OrderAssignmentControllerTest`, `OrderManagementControllerTest`, `OrderLifecycleControllerTest`, `OrderExecutionControllerTest`) must pass a fixed-threshold stub in the same step, or the module's test sources stop compiling
 
 ## 5. Bootstrap — wiring and defaults
 
-- [ ] 5.1 **[bootstrap]** Add the `mmx.routing.awaiting-hub.received-overdue-after: PT5M` / `routed-overdue-after: PT4H` defaults to `application.yml`, a `@ConfigurationProperties` record binding them, and the `HubResponsePolicyQuery` bean in the orders `*ModuleConfiguration`
-- [ ] 5.2 **[bootstrap]** Extend the existing client-order REST integration class: `GET /api/v1/orders/client` returns both fields on a `ROUTED` order and neither on an `EXECUTED` one, and a desk queue response carries neither. Tagged `integration` — **do not run it in a cloud session**; CI is the authority (`docs/agents/remote-delivery.md`)
+- [ ] 5.1 **[bootstrap]** Add the `mmx.routing.awaiting-hub.received-overdue-after: PT5M` / `routed-overdue-after: PT4H` defaults to `application.yml`, a `@ConfigurationProperties` record binding them, and the `HubResponsePolicyQuery` bean in `OrderRoutingModuleConfiguration`; `OrderRestMapper` is `@Component`-scanned, so constructor injection picks the bean up
+- [ ] 5.2 **[bootstrap]** Extend `RestClientOrdersIntegrationTest` (`mmx-bootstrap` `rest/`, `rest-test` profile, PAR→LOC local routing): `GET /api/v1/orders/client` returns both fields on a `ROUTED` order and neither on an `EXECUTED` one, and a desk queue response carries neither. Tagged `integration` — **do not run it in a cloud session**; CI is the authority (`docs/agents/remote-delivery.md`)
 - [ ] 5.3 **[bootstrap]** Confirm the architecture rules still hold: `mvn test -pl mmx-bootstrap -am -Dtest=HexagonalArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false`
 
 ## 6. Frontend — the wait, ticking

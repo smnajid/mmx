@@ -9,6 +9,14 @@ Two facts in the existing code make this cheap:
 1. `MoneyMarketOrder.isRoutedClientSide()` (`routingId != null && originatingLegalEntityCode == null`) already separates a client-side order from a hub-side one.
 2. `RemoteRoutedOrderIntake` calls `assignRoutingId(routingId)` **before** `remoteRoutingGateway.route(...)`, precisely so a silent Leg A can still be found by routing id later. So a client-side order sitting in `RECEIVED` after a failed Leg A already satisfies `isRoutedClientSide()`. No new discriminator is needed, and no new column.
 
+## Goals / Non-Goals
+
+**Goals.** Make the length of a client-side order's wait on its TradingHub readable in the client order
+view, and mark that wait overdue against a server-owned threshold, without touching the lifecycle.
+
+**Non-Goals.** As listed under *Non-goals* in `proposal.md`: no behaviour change, no new column or
+migration, no hub-side surface, no per-LegalEntity thresholds, no sorting or filtering by age.
+
 ## Decisions
 
 ### D1 — Awaiting the hub is a derived domain query, with no clock
@@ -124,6 +132,25 @@ Bound by a `@ConfigurationProperties` record in `mmx-bootstrap`, which construct
 | frontend (Vitest) | `client-order-list.component.spec.ts`, `order-details.component.spec.ts`, `awaiting-hub.spec.ts` | formatting, the overdue boundary, and no column content for a row without the field |
 
 The `integration` and full-reactor runs are CI's job: a cloud session may not run them (`docs/agents/remote-delivery.md`).
+
+## Related architecture candidates
+
+From `.scratch/architecture-deepening/candidates/`, on components this change touches:
+
+- `scheduling-shared-relay-thread.md` (risk, ready-for-agent) — one `@EnableScheduling` thread shared by
+  every outbox relay in `mmx-bootstrap` — **not addressed**, and deliberately not worsened: per D5 nothing
+  scans for overdue orders, so the server needs no new timer.
+- `reviewer-checklist-scalar-defaults.md` (tidiness, needs-triage) — product code that hard-codes values
+  the server owns, scalar defaults included — **addressed by D3**: both thresholds are deployment
+  properties carried on every response; the browser compares, it never chooses.
+
+`grants-403-error-body-drift.md`, `oncall-currency-free-text.md` and `persisted-role-string-literal.md`
+name files this change does not touch (contract 006 and the exception handler, on-call rate settings,
+persistence mapping).
+
+The deepening notes `01-unified-intake-architecture.md` and `02-routed-outcome-propagation-architecture.md`
+were read. Both reshape the intake and hub→client propagation *services*, which this change does not
+enter: `awaitingHubSince()` is a read-only derivation on the aggregate and survives either target shape.
 
 ## Risks
 
