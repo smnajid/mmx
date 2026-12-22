@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import { OrderApiService } from '../../core/api/order-api.service';
-import { formatWait, isOverdue } from '../../core/models/awaiting-hub';
+import { TICK_MS, formatWait, isOverdue } from '../../core/models/awaiting-hub';
 import { formatHttpError } from '../../core/http/format-http-error';
 import type { ClientOrderSummary } from '../../core/models/order.model';
 import { OrderStatus } from '../../core/models/order-status.enum';
@@ -14,7 +14,6 @@ import { TraderContextService } from '../../core/trader/trader-context.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
 
 const PAGE_SIZE = 20;
-const TICK_MS = 30_000;
 
 @Component({
   selector: 'mmx-client-order-list',
@@ -102,7 +101,7 @@ const TICK_MS = 30_000;
                   <td class="mono wait">
                     @if (row.awaitingHubSince) {
                       {{ waitOf(row.awaitingHubSince) }}
-                      @if (overdue(row)) {
+                      @if (overdue(row.awaitingHubSince, row.hubResponseOverdueAfter)) {
                         <span class="overdue">Overdue</span>
                       }
                     }
@@ -465,9 +464,8 @@ export class ClientOrderListComponent {
     return formatWait(this.now() - Date.parse(since));
   }
 
-  overdue(row: ClientOrderSummary): boolean {
-    const { awaitingHubSince: since, hubResponseOverdueAfter: threshold } = row;
-    return !!since && !!threshold && isOverdue(since, threshold, this.now());
+  overdue(since: string, threshold: string | null | undefined): boolean {
+    return isOverdue(since, threshold, this.now());
   }
 
   load(): void {

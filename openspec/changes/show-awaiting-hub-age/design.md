@@ -97,6 +97,14 @@ hubResponseOverdueAfter:
 
 `hubResponseOverdueAfter` is a plain string (ISO-8601, e.g. `PT4H`), not `format: duration` — the generator has no portable duration type and the UI parses it itself.
 
+**The annotation alone does not achieve omission.** The generator puts `x-field-extra-annotation` on the
+private field but also puts `@JsonInclude(USE_DEFAULTS)` on the getter, which wins, so both fields would
+serialize as explicit `null`. `AwaitingHubJsonConfiguration` (in `mmx-adapter-in-rest`) registers a Jackson
+mix-in declaring `NON_NULL` on the two getters, scoped to those two properties alone. Every other nullable
+field keeps its explicit `null` — in particular `rejectionOrigin`, whose always-present-and-null key is
+deliberate and pinned by an existing integration test. `OrderResponseJsonInclusionTest` asserts on serialized
+JSON, because a mapper test over object fields is structurally blind to this.
+
 `api-v1.md` gains the same two rows and a sentence that both are client-side-only.
 
 ## Configuration

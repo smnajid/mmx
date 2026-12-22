@@ -12,7 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, RouterLink } from '@angular/router';
 import { OrderApiService } from '../../core/api/order-api.service';
 import { formatHttpError } from '../../core/http/format-http-error';
-import { formatWait, isOverdue } from '../../core/models/awaiting-hub';
+import { TICK_MS, formatWait, isOverdue } from '../../core/models/awaiting-hub';
 import type {
   ExecuteOrderRequest,
   OrderDetails,
@@ -27,8 +27,6 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge.compo
 import { OrderExecutionFormComponent } from './order-execution-form.component';
 import { OrderUpdateFormComponent } from './order-update-form.component';
 import { canShowAction, type OrderDetailAction } from './order-detail-actions';
-
-const TICK_MS = 30_000;
 
 @Component({
   selector: 'mmx-order-details',
@@ -65,7 +63,7 @@ const TICK_MS = 30_000;
             <dt>Awaiting hub</dt>
             <dd class="mono">
               {{ waitOf(o.awaitingHubSince) }}
-              @if (overdue(o)) {
+              @if (overdue(o.awaitingHubSince, o.hubResponseOverdueAfter)) {
                 <span class="overdue">Overdue</span>
               }
             </dd>
@@ -687,9 +685,8 @@ export class OrderDetailsComponent implements OnInit {
     return formatWait(this.now() - Date.parse(since));
   }
 
-  overdue(o: OrderDetails): boolean {
-    const { awaitingHubSince: since, hubResponseOverdueAfter: threshold } = o;
-    return !!since && !!threshold && isOverdue(since, threshold, this.now());
+  overdue(since: string, threshold: string | null | undefined): boolean {
+    return isOverdue(since, threshold, this.now());
   }
 
   private fetch(orderId: string): void {

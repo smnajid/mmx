@@ -33,7 +33,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -88,7 +87,7 @@ class OrderExecutionControllerTest {
     @BeforeEach
     void setUp() {
         OrderControllerTestSupport.stubDefaultScope(resolveUserScopeUseCase);
-        OrderRestMapper mapper = new OrderRestMapper(status -> Optional.of(Duration.ofMinutes(5)));
+        OrderRestMapper mapper = new OrderRestMapper(status -> Optional.empty());
         mockMvc =
                 standaloneSetup(
                                 new OrderManagementController(
