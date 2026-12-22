@@ -26,7 +26,7 @@
 ## 5. Bootstrap — wiring and defaults
 
 - [x] 5.1 **[bootstrap]** Add the `mmx.routing.awaiting-hub.received-overdue-after: PT5M` / `routed-overdue-after: PT4H` defaults to `application.yml`, a `@ConfigurationProperties` record binding them, and the `HubResponsePolicyQuery` bean in `OrderRoutingModuleConfiguration`; `OrderRestMapper` is `@Component`-scanned, so constructor injection picks the bean up
-- [ ] 5.2 **[bootstrap]** _(written and compiling; unticked because only CI can run it)_ Extend `RestClientOrdersIntegrationTest` (`mmx-bootstrap` `rest/`, `rest-test` profile, PAR→LOC local routing): `GET /api/v1/orders/client` returns both fields on a `ROUTED` order and neither on an `EXECUTED` one, and a desk queue response carries neither. Tagged `integration` — **do not run it in a cloud session**; CI is the authority (`docs/agents/remote-delivery.md`)
+- [x] 5.2 **[bootstrap]** _(verified green in CI: RestClientOrdersIntegrationTest 6 tests, 0 failures)_ Extend `RestClientOrdersIntegrationTest` (`mmx-bootstrap` `rest/`, `rest-test` profile, PAR→LOC local routing): `GET /api/v1/orders/client` returns both fields on a `ROUTED` order and neither on an `EXECUTED` one, and a desk queue response carries neither. Tagged `integration` — **do not run it in a cloud session**; CI is the authority (`docs/agents/remote-delivery.md`)
 - [x] 5.3 **[bootstrap]** Confirm the architecture rules still hold: `mvn test -pl mmx-bootstrap -am -Dtest=HexagonalArchitectureTest -Dsurefire.failIfNoSpecifiedTests=false`
 
 ## 6. Frontend — the wait, ticking
@@ -46,6 +46,6 @@
 
 ## 8. Final verification
 
-- [ ] 8.1 Run full `cd backend && mvn test` — all modules green
+- [x] 8.1 Run full `cd backend && mvn test` — all modules green
 - [x] 8.2 Run `npm run test` in `frontend/` — green
-- [ ] 8.3 `npm run verify:contracts` and `openspec validate --all --strict` — green
+- [x] 8.3 `npm run verify:contracts` and `openspec validate --all --strict` — green
