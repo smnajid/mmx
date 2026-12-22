@@ -29,13 +29,13 @@
 
 ## 6. Frontend — the wait, ticking
 
-- [ ] 6.1 **[frontend]** Regenerate the API types: `cd frontend && npm run generate:api` (never hand-edit `core/api/generated/`)
-- [ ] 6.2 **[frontend]** Write failing `core/models/awaiting-hub.spec.ts`: `formatWait` renders seconds, minutes and hours ("38s", "47m", "2h 14m"); `isOverdue` parses `PT5M` / `PT4H` and is false exactly at the boundary, true past it. Command: `npx ng test frontend --watch=false --include='src/app/core/models/awaiting-hub.spec.ts'`
-- [ ] 6.3 **[frontend]** Add `core/models/awaiting-hub.ts` with those two pure functions, until green
-- [ ] 6.4 **[frontend]** Write failing cases in `client-order-list.component.spec.ts`: a `ROUTED` row within threshold shows its elapsed wait and no overdue marker; past threshold it shows the marker; an `EXECUTED` row and a row without `awaitingHubSince` show no wait. Command: `npx ng test frontend --watch=false --include='src/app/features/client-orders/client-order-list.component.spec.ts'`
-- [ ] 6.5 **[frontend]** Add the **Awaiting hub** column to `client-order-list.component.ts` with one 30s `signal` ticker for the whole table, cleaned up on destroy, and a text overdue marker (not colour alone), until green
-- [ ] 6.6 **[frontend]** Write failing cases in `order-details.component.spec.ts`: a ClientRepresentative sees the "Awaiting hub" entry for a `ROUTED` order and not for an `EXECUTED` one; a Trader never sees it. Command: `npx ng test frontend --watch=false --include='src/app/features/order-details/order-details.component.spec.ts'`
-- [ ] 6.7 **[frontend]** Add the entry to `order-details.component.ts`, gated by `isClientRepresentative()`, until green
+- [x] 6.1 **[frontend]** Regenerate the API types: `cd frontend && npm run generate:api` (never hand-edit `core/api/generated/`)
+- [x] 6.2 **[frontend]** Write failing `core/models/awaiting-hub.spec.ts`: `formatWait` renders seconds, minutes and hours ("38s", "47m", "2h 14m"); `isOverdue` parses `PT5M` / `PT4H` and is false exactly at the boundary, true past it. Command: `npx ng test frontend --watch=false --include='src/app/core/models/awaiting-hub.spec.ts'`
+- [x] 6.3 **[frontend]** Add `core/models/awaiting-hub.ts` with those two pure functions, until green
+- [x] 6.4 **[frontend]** Write failing cases in `client-order-list.component.spec.ts`: a `ROUTED` row within threshold shows its elapsed wait and no overdue marker; past threshold it shows the marker; an `EXECUTED` row and a row without `awaitingHubSince` show no wait. Command: `npx ng test frontend --watch=false --include='src/app/features/client-orders/client-order-list.component.spec.ts'`
+- [x] 6.5 **[frontend]** Add the **Awaiting hub** column to `client-order-list.component.ts` with one 30s `signal` ticker for the whole table, cleaned up on destroy, and a text overdue marker (not colour alone), until green
+- [x] 6.6 **[frontend]** Write failing cases in `order-details.component.spec.ts`: a ClientRepresentative sees the "Awaiting hub" entry for a `ROUTED` order and not for an `EXECUTED` one; a Trader never sees it. Command: `npx ng test frontend --watch=false --include='src/app/features/order-details/order-details.component.spec.ts'`
+- [x] 6.7 **[frontend]** Add the entry to `order-details.component.ts`, gated by `isClientRepresentative()`, until green
 
 ## 7. Docs
 

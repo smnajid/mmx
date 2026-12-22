@@ -284,7 +284,98 @@ describe('ClientOrderListComponent', () => {
 
     it('does not add a column', () => {
       load([row()]);
-      expect(el().querySelectorAll('th').length).toBe(11);
+      // 11 order columns plus "Awaiting hub"; the origin lives inside the reason cell.
+      expect(el().querySelectorAll('th').length).toBe(12);
+    });
+  });
+
+  describe('awaiting the hub', () => {
+    const NOW = Date.parse('2026-05-03T12:00:00Z');
+    const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+    const waiting = (seconds: number, overrides: Partial<ClientOrderSummary> = {}) =>
+      row({ awaitingHubSince: ago(seconds), hubResponseOverdueAfter: 'PT4H', ...overrides });
+
+    beforeEach(() => {
+      // Rebuild the component so that its ticker is created on the fake clock.
+      fixture.destroy();
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(NOW);
+      fixture = TestBed.createComponent(ClientOrderListComponent);
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    function load(rows: ClientOrderSummary[]) {
+      fixture.detectChanges();
+      expectList('ON_CALL').flush(page(rows));
+      fixture.detectChanges();
+    }
+
+    function waitCell(index: number): HTMLElement {
+      const heads = Array.from(el().querySelectorAll('th')).map((th) => th.textContent?.trim());
+      const idx = heads.indexOf('Awaiting hub');
+      expect(idx).toBeGreaterThanOrEqual(0);
+      return el().querySelectorAll('tbody tr')[index].querySelectorAll('td')[idx] as HTMLElement;
+    }
+
+    const shown = (index: number) => waitCell(index).textContent?.replace(/\s+/g, ' ').trim();
+
+    function advance(ms: number) {
+      vi.advanceTimersByTime(ms);
+      fixture.detectChanges();
+    }
+
+    it('shows the elapsed wait of a ROUTED row within its threshold, without an overdue marker', () => {
+      load([waiting(47 * 60)]);
+      expect(shown(0)).toBe('47m');
+    });
+
+    it('marks a ROUTED row past its threshold with a text marker', () => {
+      load([waiting(2 * 3600 + 14 * 60, { hubResponseOverdueAfter: 'PT2H' })]);
+      expect(shown(0)).toBe('2h 14m Overdue');
+    });
+
+    it('judges each row against the threshold in its own payload', () => {
+      load([
+        waiting(600, { orderId: 'a', status: OrderStatus.RECEIVED, hubResponseOverdueAfter: 'PT5M' }),
+        waiting(600, { orderId: 'b' }),
+      ]);
+      expect(shown(0)).toBe('10m Overdue');
+      expect(shown(1)).toBe('10m');
+    });
+
+    it('shows no wait on an EXECUTED row or on a row without awaitingHubSince', () => {
+      load([
+        row({ orderId: 'a', status: OrderStatus.EXECUTED }),
+        row({ orderId: 'b', awaitingHubSince: null, hubResponseOverdueAfter: null }),
+      ]);
+      expect(shown(0)).toBe('');
+      expect(shown(1)).toBe('');
+    });
+
+    it('advances the wait and marks it overdue without a refresh', () => {
+      load([waiting(4 * 60 + 30, { hubResponseOverdueAfter: 'PT5M' })]);
+      expect(shown(0)).toBe('4m');
+      advance(30_000);
+      expect(shown(0)).toBe('5m');
+      advance(30_000);
+      expect(shown(0)).toBe('5m Overdue');
+    });
+
+    it('measures a re-read list from the time it arrives, not from the last tick', () => {
+      load([waiting(50)]);
+      vi.setSystemTime(NOW + 20_000);
+      (el().querySelector('[data-testid="refresh"]') as HTMLElement).click();
+      expectList('ON_CALL').flush(page([waiting(50)]));
+      fixture.detectChanges();
+      expect(shown(0)).toBe('1m');
+    });
+
+    it('runs one ticker for the whole table and stops it on destroy', () => {
+      load([waiting(10, { orderId: 'a' }), waiting(20, { orderId: 'b' }), waiting(30, { orderId: 'c' })]);
+      expect(vi.getTimerCount()).toBe(1);
+      fixture.destroy();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

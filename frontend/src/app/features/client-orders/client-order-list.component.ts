@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { Subject, catchError, map, of, switchMap, tap } from 'rxjs';
 import { OrderApiService } from '../../core/api/order-api.service';
+import { formatWait, isOverdue } from '../../core/models/awaiting-hub';
 import { formatHttpError } from '../../core/http/format-http-error';
 import type { ClientOrderSummary } from '../../core/models/order.model';
 import { OrderStatus } from '../../core/models/order-status.enum';
@@ -13,6 +14,7 @@ import { TraderContextService } from '../../core/trader/trader-context.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
 
 const PAGE_SIZE = 20;
+const TICK_MS = 30_000;
 
 @Component({
   selector: 'mmx-client-order-list',
@@ -80,6 +82,7 @@ const PAGE_SIZE = 20;
                 <th>Operation</th>
                 <th>Institution</th>
                 <th>Status</th>
+                <th>Awaiting hub</th>
                 <th class="num">Executed rate</th>
                 <th>Rejection reason</th>
               </tr>
@@ -96,6 +99,14 @@ const PAGE_SIZE = 20;
                   <td><span class="op">{{ row.orderOperation }}</span></td>
                   <td class="mono">{{ row.institutionCode || '—' }}</td>
                   <td><mmx-status-badge [status]="row.status" /></td>
+                  <td class="mono wait">
+                    @if (row.awaitingHubSince) {
+                      {{ waitOf(row.awaitingHubSince) }}
+                      @if (overdue(row)) {
+                        <span class="overdue">Overdue</span>
+                      }
+                    }
+                  </td>
                   <td class="num mono">
                     @if (row.executedRate !== null && row.executedRate !== undefined) {
                       {{ row.executedRate | number: '1.2-8' }}
@@ -301,6 +312,23 @@ const PAGE_SIZE = 20;
       color: var(--mmx-text-muted);
     }
 
+    .wait {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .overdue {
+      margin-left: 0.4rem;
+      padding: 0.1rem 0.35rem;
+      border: 1px solid currentColor;
+      border-radius: 3px;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--mmx-accent);
+    }
+
     .rejection-origin {
       display: block;
       font-family: var(--font-mono);
@@ -367,10 +395,15 @@ export class ClientOrderListComponent {
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   readonly pageCount = computed(() => Math.max(1, Math.ceil(this.total() / PAGE_SIZE)));
+  /** One clock for every row's wait. */
+  private readonly now = signal(Date.now());
 
   private readonly requests = new Subject<void>();
 
   constructor() {
+    const ticker = setInterval(() => this.now.set(Date.now()), TICK_MS);
+    inject(DestroyRef).onDestroy(() => clearInterval(ticker));
+
     this.requests
       .pipe(
         switchMap(() =>
@@ -389,6 +422,7 @@ export class ClientOrderListComponent {
         tap(({ res, err }) => {
           this.loading.set(false);
           if (res) {
+            this.now.set(Date.now());
             this.orders.set(res.content ?? []);
             this.total.set(res.totalElements ?? 0);
           } else {
@@ -425,6 +459,15 @@ export class ClientOrderListComponent {
 
   open(row: ClientOrderSummary): void {
     void this.router.navigate(['/orders', row.orderId]);
+  }
+
+  waitOf(since: string): string {
+    return formatWait(this.now() - Date.parse(since));
+  }
+
+  overdue(row: ClientOrderSummary): boolean {
+    const { awaitingHubSince: since, hubResponseOverdueAfter: threshold } = row;
+    return !!since && !!threshold && isOverdue(since, threshold, this.now());
   }
 
   load(): void {
