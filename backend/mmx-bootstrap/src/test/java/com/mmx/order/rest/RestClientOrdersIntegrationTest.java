@@ -3,13 +3,16 @@ package com.mmx.order.rest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mmx.order.MmxApplication;
+import com.mmx.order.support.RestTestInstitutions;
 import com.mmx.order.support.RoutedClientFixture;
 import com.mmx.order.support.SharedPostgresTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.net.http.HttpResponse;
@@ -30,6 +33,9 @@ class RestClientOrdersIntegrationTest extends SharedPostgresTestBase {
     @LocalServerPort
     private int port;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     RoutedClientFixture fixture;
     String onboardedCode;
     String orderId;
@@ -38,10 +44,7 @@ class RestClientOrdersIntegrationTest extends SharedPostgresTestBase {
     void routeOneParTermOrder() throws Exception {
         fixture = new RoutedClientFixture(port);
         onboardedCode = fixture.routedBaseline();
-        fixture.asParClient();
-        HttpResponse<String> created = fixture.post("/api/v1/orders", termJson());
-        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
-        orderId = objectMapper.readTree(created.body()).path("orderId").asText();
+        orderId = routeParTermOrder();
     }
 
     @Test
@@ -81,6 +84,80 @@ class RestClientOrdersIntegrationTest extends SharedPostgresTestBase {
 
         assertThat(fixture.send("PUT", "/api/v1/orders/" + orderId, "{\"amount\":2000000.00}").statusCode())
                 .isEqualTo(403);
+    }
+
+    @Test
+    void clientList_carriesTheAwaitingHubFields_onARoutedOrder_andNeitherOnAnExecutedOne() throws Exception {
+        String executedId = routeParTermOrder();
+        executeAtHub(executedId);
+        fixture.asParClient();
+
+        HttpResponse<String> list = fixture.get("/api/v1/orders/client?orderType=TERM&size=100");
+
+        JsonNode routed = entry(list, orderId);
+        assertThat(routed.path("status").asText()).isEqualTo("ROUTED");
+        assertThat(routed.path("awaitingHubSince").asText())
+                .as(routed.toString())
+                .isEqualTo(routed.path("createdAt").asText());
+        assertThat(routed.path("hubResponseOverdueAfter").asText()).as(routed.toString()).isEqualTo("PT4H");
+        JsonNode executed = entry(list, executedId);
+        assertThat(executed.path("status").asText()).isEqualTo("EXECUTED");
+        assertNoAwaitingHubKeys(executed);
+    }
+
+    @Test
+    void deskQueue_carriesNeitherAwaitingHubField_evenOnTheHubSideRecordOfARoutedOrder() throws Exception {
+        String hubOrderId = hubOrderIdOf(orderId);
+        fixture.asLocTrader();
+
+        HttpResponse<String> queue = fixture.get("/api/v1/orders/term/received?receivedView=ALL&size=100");
+
+        assertThat(ids(queue)).contains(hubOrderId);
+        for (JsonNode listed : objectMapper.readTree(queue.body()).path("content")) {
+            assertNoAwaitingHubKeys(listed);
+        }
+    }
+
+    /** Places a PAR Term Subscription, routed to LOC; returns the client-side order id. */
+    private String routeParTermOrder() throws Exception {
+        fixture.asParClient();
+        HttpResponse<String> created = fixture.post("/api/v1/orders", termJson());
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        return objectMapper.readTree(created.body()).path("orderId").asText();
+    }
+
+    private void executeAtHub(String clientOrderId) throws Exception {
+        String hubOrderId = hubOrderIdOf(clientOrderId);
+        fixture.asLocTrader();
+        assertThat(fixture.post("/api/v1/orders/" + hubOrderId + "/assign", "").statusCode()).isEqualTo(200);
+        HttpResponse<String> executed =
+                fixture.post("/api/v1/orders/" + hubOrderId + "/execute", RestTestInstitutions.bankCoExecuteJson(2.9));
+        assertThat(executed.statusCode()).as(executed.body()).isEqualTo(200);
+    }
+
+    /** The hub-side record sharing the client-side order's routing id. */
+    private String hubOrderIdOf(String clientOrderId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT h.id::text FROM money_market_order h JOIN money_market_order c ON c.routing_id = h.routing_id "
+                        + "WHERE c.id = ?::uuid AND h.originating_legal_entity_code IS NOT NULL",
+                String.class,
+                clientOrderId);
+    }
+
+    private JsonNode entry(HttpResponse<String> res, String id) throws Exception {
+        assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
+        for (JsonNode n : objectMapper.readTree(res.body()).path("content")) {
+            if (id.equals(n.path("orderId").asText())) {
+                return n;
+            }
+        }
+        throw new AssertionError("order " + id + " not listed: " + res.body());
+    }
+
+    /** Omit-null serialization: the keys are absent from the JSON, not present with a null value. */
+    private static void assertNoAwaitingHubKeys(JsonNode order) {
+        assertThat(order.has("awaitingHubSince")).as(order.toString()).isFalse();
+        assertThat(order.has("hubResponseOverdueAfter")).as(order.toString()).isFalse();
     }
 
     private String statusOf(HttpResponse<String> res) throws Exception {

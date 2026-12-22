@@ -53,6 +53,13 @@ springdoc:
 mmx:
   organisation:
     code: LODH
+  routing:
+    # How long a client-side order may await its TradingHub before the wait is shown as overdue
+    # (RECEIVED = leg A, a synchronous call; ROUTED = leg B, a hub trader). Presentational only:
+    # nothing transitions, retries or is emitted. Applies to local routing too.
+    awaiting-hub:
+      received-overdue-after: PT5M
+      routed-overdue-after: PT4H
   backoffice:
     kafka:
       topic: mmx.order.executed
