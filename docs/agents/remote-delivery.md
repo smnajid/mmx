@@ -138,3 +138,14 @@ commits and the PR, per orchestrate rule 10.
 Maven and npm caches). Cloud environments are configured in the UI at `claude.ai/code`,
 not from a file in this repo — network access, setup script and environment variables
 live in the environment dialog. Keep `CYPRESS_INSTALL_BINARY=0` there.
+
+**The file here is the source; the dialog holds a copy.** Changing the script in this
+repo changes nothing until someone pastes it into the environment again.
+
+A failing setup script kills the run before the agent takes a single turn: a scheduled
+sweep then reports `Setup script failed with exit code 1` with `turns=0` and no other
+clue, because the condensed run log truncates long apt output before the failing
+command. So the script names the step it is on, names the command that fails, resolves
+the checkout instead of trusting `$PWD` (the environment may clone the repo more than
+once), and treats a cold cache as a warning rather than a failure.
+`scripts/test-cloud-setup.sh` covers those guarantees.
