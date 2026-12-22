@@ -6,11 +6,18 @@ import { HandoffStatus } from './handoff-status.enum';
 
 type Schemas = components['schemas'];
 
-type WithAppOrderEnums<T> = Omit<T, 'orderType' | 'orderOperation' | 'status' | 'handoffStatus'> & {
+/** Contract enum; the generated field drops the contract's `null`, so `WithAppOrderEnums` restores it. */
+export type RejectionOrigin = Schemas['RejectionOrigin'];
+
+type WithAppOrderEnums<T> = Omit<
+  T,
+  'orderType' | 'orderOperation' | 'status' | 'handoffStatus' | 'rejectionOrigin'
+> & {
   orderType: OrderType;
   orderOperation: OrderOperation;
   status: OrderStatus;
   handoffStatus?: HandoffStatus | null;
+  rejectionOrigin?: RejectionOrigin | null;
 };
 
 /** Contract-derived types from `contracts/002-trader-orders-views/openapi.yaml`. */

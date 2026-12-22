@@ -19,6 +19,7 @@ import type {
   UpdateOrderRequest,
 } from '../../core/models/order.model';
 import { OrderStatus } from '../../core/models/order-status.enum';
+import { rejectionOriginLabel } from '../../core/models/rejection-origin';
 import { TraderContextService } from '../../core/trader/trader-context.service';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge.component';
@@ -99,6 +100,10 @@ import { canShowAction, type OrderDetailAction } from './order-detail-actions';
             <dd class="mono">{{ o.generatedContractNumber }}</dd>
             <dt>Execution time</dt>
             <dd class="mono">{{ o.executionTime }}</dd>
+          }
+          @if (o.status === rejected && trader.isClientRepresentative()) {
+            <dt>Rejection origin</dt>
+            <dd>{{ originLabel(o.rejectionOrigin) }}</dd>
           }
           @if (o.status === rejected && o.rejectionReason) {
             <dt>Rejection reason</dt>
@@ -443,6 +448,7 @@ export class OrderDetailsComponent implements OnInit {
   readonly executed = OrderStatus.EXECUTED;
   readonly accounted = OrderStatus.ACCOUNTED;
   readonly rejected = OrderStatus.REJECTED;
+  readonly originLabel = rejectionOriginLabel;
 
   readonly order = signal<OrderDetails | null>(null);
   readonly loading = signal(true);

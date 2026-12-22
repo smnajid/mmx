@@ -11,9 +11,9 @@
 `src/app/app.ts` — desk nav, session user picker, scope switcher (`SessionApiService` + `TraderContextService`). Header: Desk+Settings (Trader) vs Orders+Settings (client rep). `TraderContextService.loadScopes()` loads held scopes from `GET /api/v1/session/scopes` on shell start and user-id blur (failed load keeps last list; no hard-coded scopes; `mmx-active-scope` is only a cache, `mmx-held-scopes` key removed). An App effect redirects off the wrong surface when a stale cached scope is corrected.
 
 ## Layers
-- `core/api/generated/*.ts` — OpenAPI-derived types (DO NOT hand-edit; `npm run generate:api` regenerates; `pre*` hooks run it automatically for start/build/test).
+- `core/api/generated/*.ts` — OpenAPI-derived types (DO NOT hand-edit; `npm run generate:api` regenerates; `pre*` hooks run it automatically for start/build/test; a fresh worktree also needs `npm run generate:api:widget` before a single-spec `ng test`, else TS2307).
 - `core/api/*-api.service.ts` — HTTP clients (orders, settings, session, delegated grants, global accounts, order-creation options); `core/api/user-api-headers.ts` = `X-User-Id` helper.
-- `core/models/` — TS enums/models; `core/trader/` — `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts`.
+- `core/models/` — TS enums/models (`rejection-origin.ts` `rejectionOriginLabel` shared by client list + detail; generated types drop the contract `null` on `rejectionOrigin`/`handoffStatus`, restored by `WithAppOrderEnums` in `order.model.ts`); `core/trader/` — `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts`.
 - `shared/components/` — `order-table`, `status-badge`, `confirm-dialog`; `shared/amount-input/` — amount parsing directive (mirrored in widget project).
 
 ## Institution settings (`features/institution-settings/`)

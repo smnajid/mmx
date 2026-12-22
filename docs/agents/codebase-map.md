@@ -208,8 +208,8 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 |--------------|----------------|-------|
 | `/oncall/{received\|assigned\|executed}` | `features/oncall-orders/`, shared `assigned-orders/`, `received-orders/` | Default entry: `/oncall/received`; guarded by `traderDeskGuard` (client rep → `/client/orders`) |
 | `/term/{…}` | `features/term-orders/` | Same queue pattern; guarded by `traderDeskGuard` |
-| `/client/orders` | `features/client-orders/` | ClientRepresentative order list (tabs, status filter, paging, Refresh); guarded by `clientRepresentativeGuard` (Trader → desk) |
-| `/orders/:id` | `features/order-details/` | Optional `?ws=&queue=` for desk highlight + back; read-only for client rep, back link to `/client/orders` |
+| `/client/orders` | `features/client-orders/` | ClientRepresentative order list (tabs, status filter, paging, Refresh, rejection origin); guarded by `clientRepresentativeGuard` (Trader → desk) |
+| `/orders/:id` | `features/order-details/` | Optional `?ws=&queue=` for desk highlight + back; read-only for client rep (shows rejection origin), back link to `/client/orders` |
 | `/settings/*` | `features/settings/settings-shell` + child routes | ClientRepresentative entry; desk users can navigate here |
 | `/dev/widget-playground` | `features/widget-playground/` | Dev-only PM widget harness (`isDevMode()`) |
 
@@ -235,7 +235,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 | `core/api/generated/*.ts` | OpenAPI-derived types (regenerate via `npm run generate:api`) |
 | `core/api/*-api.service.ts` | HTTP clients (orders, settings, session, delegated grants, global accounts, order-creation options) |
 | `core/api/user-api-headers.ts` | `X-User-Id` header helper |
-| `core/models/` | TS enums/models (`order-status`, `handoff-status`, …) |
+| `core/models/` | TS enums/models (`order-status`, `handoff-status`, `rejection-origin` label helper, …) |
 | `core/trader/` | `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts` |
 | `shared/components/` | `order-table`, `status-badge`, `confirm-dialog` |
 | `shared/amount-input/` | Amount parsing directive (also mirrored in widget project) |
