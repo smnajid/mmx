@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -357,6 +358,17 @@ public class MoneyMarketOrder {
 
     public boolean isRoutedClientSide() {
         return routingId != null && originatingLegalEntityCode == null;
+    }
+
+    /**
+     * When this client-side order began awaiting its TradingHub: its creation time while {@code RECEIVED}
+     * (leg A unconfirmed) or {@code ROUTED} (leg B pending), empty otherwise. Never {@code updatedAt}, which
+     * every write moves. A read-only derivation: silence is never terminal.
+     */
+    public Optional<Instant> awaitingHubSince() {
+        boolean awaiting = isRoutedClientSide()
+                && (status == OrderStatus.RECEIVED || status == OrderStatus.ROUTED);
+        return awaiting ? Optional.of(createdAt) : Optional.empty();
     }
 
     public boolean isHubSideRoutedLink() {

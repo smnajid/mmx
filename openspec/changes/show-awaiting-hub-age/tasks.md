@@ -8,13 +8,13 @@
 
 ## 2. Domain — when an order is awaiting the hub
 
-- [ ] 2.1 **[domain]** Write failing `MoneyMarketOrderAwaitingHubTest` in `mmx-domain`: `awaitingHubSince()` returns `createdAt` for a client-side order in `RECEIVED` (routing id assigned, leg A silent) and in `ROUTED`; empty for `EXECUTED`, `ACCOUNTED`, `REJECTED`, `CANCELLED`, for a hub-side order (`originatingLegalEntityCode` set) in `RECEIVED`, and for a native order with no routing id. Command: `mvn test -pl mmx-domain -Dtest=MoneyMarketOrderAwaitingHubTest`
-- [ ] 2.2 **[domain]** Add `Optional<Instant> awaitingHubSince()` to `MoneyMarketOrder`, derived from `isRoutedClientSide()` and `status`, taking no `Clock` and reading no configuration, until green
+- [x] 2.1 **[domain]** Write failing `MoneyMarketOrderAwaitingHubTest` in `mmx-domain`: `awaitingHubSince()` returns `createdAt` for a client-side order in `RECEIVED` (routing id assigned, leg A silent) and in `ROUTED`; empty for `EXECUTED`, `ACCOUNTED`, `REJECTED`, `CANCELLED`, for a hub-side order (`originatingLegalEntityCode` set) in `RECEIVED`, and for a native order with no routing id. Command: `mvn test -pl mmx-domain -Dtest=MoneyMarketOrderAwaitingHubTest`
+- [x] 2.2 **[domain]** Add `Optional<Instant> awaitingHubSince()` to `MoneyMarketOrder`, derived from `isRoutedClientSide()` and `status`, taking no `Clock` and reading no configuration, until green
 
 ## 3. Application — the threshold
 
-- [ ] 3.1 **[application]** Write failing `HubResponsePolicyServiceTest` in `mmx-application`: `overdueAfter(RECEIVED)` and `overdueAfter(ROUTED)` return their configured durations; every other `OrderStatus` returns empty. Command: `mvn test -pl mmx-application -Dtest=HubResponsePolicyServiceTest`
-- [ ] 3.2 **[application]** Add `HubResponsePolicyQuery` to `port/in`, the `HubResponseThresholds(Duration received, Duration routed)` record, and `HubResponsePolicyService`, until green
+- [x] 3.1 **[application]** Write failing `HubResponsePolicyServiceTest` in `mmx-application`: `overdueAfter(RECEIVED)` and `overdueAfter(ROUTED)` return their configured durations; every other `OrderStatus` returns empty. Command: `mvn test -pl mmx-application -Dtest=HubResponsePolicyServiceTest`
+- [x] 3.2 **[application]** Add `HubResponsePolicyQuery` to `port/in`, the `HubResponseThresholds(Duration received, Duration routed)` record, and `HubResponsePolicyService`, until green
 
 ## 4. REST adapter — populate the fields
 
