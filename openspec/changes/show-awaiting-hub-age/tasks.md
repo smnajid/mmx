@@ -2,9 +2,9 @@
 
 ## 1. Contract first
 
-- [ ] 1.1 **[contract]** Add `awaitingHubSince` (`date-time`, nullable, omit-null) and `hubResponseOverdueAfter` (`string`, nullable, omit-null) to `OrderSummaryResponse` and `OrderDetailsResponse` in `contracts/002-trader-orders-views/openapi.yaml`, with the client-side-only descriptions from `design.md`
-- [ ] 1.2 **[contract]** Mirror both fields, and the "client-side orders only, set and absent together" rule, in `contracts/002-trader-orders-views/api-v1.md`
-- [ ] 1.3 **[adapter-in-rest]** Regenerate and compile: `cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests`
+- [x] 1.1 **[contract]** Add `awaitingHubSince` (`date-time`, nullable, omit-null) and `hubResponseOverdueAfter` (`string`, nullable, omit-null) to `OrderSummaryResponse` and `OrderDetailsResponse` in `contracts/002-trader-orders-views/openapi.yaml`, with the client-side-only descriptions from `design.md`
+- [x] 1.2 **[contract]** Mirror both fields, and the "client-side orders only, set and absent together" rule, in `contracts/002-trader-orders-views/api-v1.md`
+- [x] 1.3 **[adapter-in-rest]** Regenerate and compile: `cd backend && mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests`
 
 ## 2. Domain — when an order is awaiting the hub
 
