@@ -25,7 +25,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -69,7 +71,7 @@ class OrderManagementControllerTest {
                                         rejectOrderUseCase,
                                         updateAssignedOrderUseCase,
                                         clientOrderQueries,
-                                        new OrderRestMapper()))
+                                        new OrderRestMapper(status -> Optional.of(Duration.ofMinutes(5)))))
                         .setControllerAdvice(new GlobalExceptionHandler())
                         .build();
         when(resolveUserScopeUseCase.resolve(any())).thenReturn(PAR_CLIENT);

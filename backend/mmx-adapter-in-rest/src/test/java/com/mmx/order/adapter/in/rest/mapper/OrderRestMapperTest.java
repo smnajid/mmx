@@ -8,8 +8,12 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,7 +28,11 @@ class OrderRestMapperTest {
 
     @BeforeEach
     void setUp() {
-        mapper = new OrderRestMapper();
+        mapper = new OrderRestMapper(status -> switch (status) {
+            case RECEIVED -> Optional.of(Duration.ofMinutes(7));
+            case ROUTED -> Optional.of(Duration.ofHours(3));
+            default -> Optional.empty();
+        });
     }
 
     @Test
@@ -135,6 +143,107 @@ class OrderRestMapperTest {
     }
 
     @Test
+    void toSummaryAndToDetails_carryWaitAndReceivedThresholdWhileLegAIsSilent() {
+        MoneyMarketOrder order = clientSideReceived();
+
+        var summary = mapper.toSummary(order);
+        var details = mapper.toDetails(order);
+
+        OffsetDateTime createdAt = OffsetDateTime.ofInstant(order.getCreatedAt(), ZoneOffset.UTC);
+        assertThat(summary.getAwaitingHubSince()).isEqualTo(createdAt);
+        assertThat(summary.getHubResponseOverdueAfter()).isEqualTo("PT7M");
+        assertThat(details.getAwaitingHubSince()).isEqualTo(createdAt);
+        assertThat(details.getHubResponseOverdueAfter()).isEqualTo("PT7M");
+    }
+
+    @Test
+    void toSummaryAndToDetails_carryWaitAndRoutedThresholdWhileLegBIsPending() {
+        MoneyMarketOrder order = clientSideReceived();
+        order.markRouted(order.getRoutingId(), NOW);
+
+        var summary = mapper.toSummary(order);
+        var details = mapper.toDetails(order);
+
+        OffsetDateTime createdAt = OffsetDateTime.ofInstant(order.getCreatedAt(), ZoneOffset.UTC);
+        assertThat(summary.getAwaitingHubSince()).isEqualTo(createdAt);
+        assertThat(summary.getHubResponseOverdueAfter()).isEqualTo("PT3H");
+        assertThat(details.getAwaitingHubSince()).isEqualTo(createdAt);
+        assertThat(details.getHubResponseOverdueAfter()).isEqualTo("PT3H");
+    }
+
+    @Test
+    void toSummaryAndToDetails_omitWaitForHubSideReceivedOrder() {
+        MoneyMarketOrder order = MoneyMarketOrder.createHubSideFromRouting(
+                new RoutedHubOrderDraft(
+                        new LegalEntityCode("LOC"),
+                        new PortfolioNumber("PF-1"),
+                        "BNKCO",
+                        "BankCo",
+                        "EUR",
+                        new BigDecimal("1000000.00"),
+                        TODAY.plusDays(3),
+                        OrderType.TERM,
+                        OrderOperation.SUBSCRIPTION,
+                        Tenor._3M,
+                        null,
+                        new BigDecimal("3.25000000"),
+                        null,
+                        RoutingId.fromClientOrderId(UUID.randomUUID()),
+                        new LegalEntityCode("PAR"),
+                        new ExternalOrderReference("PM-T-1")),
+                TODAY);
+
+        var summary = mapper.toSummary(order);
+        var details = mapper.toDetails(order);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.RECEIVED);
+        assertThat(summary.getAwaitingHubSince()).isNull();
+        assertThat(summary.getHubResponseOverdueAfter()).isNull();
+        assertThat(details.getAwaitingHubSince()).isNull();
+        assertThat(details.getHubResponseOverdueAfter()).isNull();
+    }
+
+    @Test
+    void toSummaryAndToDetails_omitWaitForExecutedClientSideOrder() {
+        MoneyMarketOrder order = clientSideReceived();
+        order.markRouted(order.getRoutingId(), NOW);
+        order.propagateExecutionFromHub(
+                new ExecutionDetails(
+                        new BigDecimal("3.55000000"),
+                        "Hub counterparty",
+                        "HUB-01",
+                        NOW,
+                        new DealingReference("DL-1"),
+                        new ContractNumber("CN-1")),
+                "BankCo",
+                new ContractNumber("CN-2"),
+                NOW);
+
+        var summary = mapper.toSummary(order);
+        var details = mapper.toDetails(order);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.EXECUTED);
+        assertThat(summary.getAwaitingHubSince()).isNull();
+        assertThat(summary.getHubResponseOverdueAfter()).isNull();
+        assertThat(details.getAwaitingHubSince()).isNull();
+        assertThat(details.getHubResponseOverdueAfter()).isNull();
+    }
+
+    @Test
+    void toSummaryAndToDetails_omitBothWaitFieldsWhenThePolicyHasNoThreshold() {
+        var mapperWithoutThreshold = new OrderRestMapper(status -> Optional.empty());
+        MoneyMarketOrder order = clientSideReceived();
+
+        var summary = mapperWithoutThreshold.toSummary(order);
+        var details = mapperWithoutThreshold.toDetails(order);
+
+        assertThat(summary.getAwaitingHubSince()).isNull();
+        assertThat(summary.getHubResponseOverdueAfter()).isNull();
+        assertThat(details.getAwaitingHubSince()).isNull();
+        assertThat(details.getHubResponseOverdueAfter()).isNull();
+    }
+
+    @Test
     void toDetails_mapsExecutionBlockWithoutHandoffField() {
         MoneyMarketOrder order = executedWithHandoff();
 
@@ -203,6 +312,12 @@ class OrderRestMapperTest {
                 new BigDecimal("3.25000000"),
                 Tenor._3M, null, null, "BNKCO", "BankCo",
                 TODAY);
+    }
+
+    private static MoneyMarketOrder clientSideReceived() {
+        MoneyMarketOrder order = receivedTerm();
+        order.assignRoutingId(RoutingId.fromClientOrderId(order.getId()));
+        return order;
     }
 
     private static MoneyMarketOrder executedWithHandoff() {
