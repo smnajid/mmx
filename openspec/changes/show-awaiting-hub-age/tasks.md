@@ -45,5 +45,5 @@
 ## 8. Final verification
 
 - [ ] 8.1 Run full `cd backend && mvn test` — all modules green
-- [ ] 8.2 Run `npm run test` in `frontend/` — green
+- [x] 8.2 Run `npm run test` in `frontend/` — green
 - [ ] 8.3 `npm run verify:contracts` and `openspec validate --all --strict` — green
