@@ -38,11 +38,14 @@ class OrderResponseJsonInclusionTest {
     }
 
     @Test
-    void nonAwaitingOrderSummary_omitsBothAwaitingHubKeys_andKeepsTheOtherNullKeys() {
+    void nonAwaitingOrderSummary_omitsBothAwaitingHubKeys_andKeepsRejectionOriginNull() {
         JsonNode json = serialize(new OrderSummaryResponse());
 
         assertOmitsAwaitingHubKeys(json);
-        assertPresentAsNull(json, "rejectionOrigin", "counterparty", "institutionCode", "handoffStatus");
+        // Scoping guard: contract 002 keeps this key present and null. counterparty, institutionCode and
+        // handoffStatus are not asserted: 002 says they are omitted when null, though they serialize as null
+        // today, and this test must not demand that drift.
+        assertPresentAsNull(json, "rejectionOrigin");
     }
 
     @Test
@@ -50,6 +53,9 @@ class OrderResponseJsonInclusionTest {
         JsonNode json = serialize(new OrderDetailsResponse());
 
         assertOmitsAwaitingHubKeys(json);
+        // openapi.yaml 002 makes no omit-null claim for counterparty/institutionCode on the detail response.
+        // api-v1.md words its omit-null note on them for "JSON responses", so for those two keys this records
+        // current behaviour; it does not require it.
         assertPresentAsNull(json, "rejectionOrigin", "counterparty", "institutionCode");
     }
 

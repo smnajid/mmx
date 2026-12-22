@@ -2,10 +2,14 @@ package com.mmx.order.adapter.in.rest.mapper;
 
 import com.mmx.order.adapter.in.rest.generated.model.ExecuteOrderRequest;
 import com.mmx.order.adapter.in.rest.generated.model.ReceiveOrderRequest;
+import com.mmx.order.application.service.HubResponsePolicyService;
+import com.mmx.order.application.service.HubResponseThresholds;
 import com.mmx.order.domain.model.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -243,6 +247,29 @@ class OrderRestMapperTest {
         assertThat(details.getHubResponseOverdueAfter()).isNull();
     }
 
+    /**
+     * The domain says which statuses are awaiting the hub and the policy says which have a threshold. A status
+     * in the first set but not the second would silently drop both fields, so the real policy is used here.
+     */
+    @ParameterizedTest
+    @EnumSource(OrderStatus.class)
+    void toSummaryAndToDetails_carryWaitFieldsExactlyWhenTheDomainIsAwaitingTheHub(OrderStatus status) {
+        var mapperWithRealPolicy = new OrderRestMapper(new HubResponsePolicyService(
+                new HubResponseThresholds(Duration.ofMinutes(5), Duration.ofHours(4))));
+        MoneyMarketOrder order = clientSideIn(status);
+        boolean awaiting = order.awaitingHubSince().isPresent();
+
+        var summary = mapperWithRealPolicy.toSummary(order);
+        var details = mapperWithRealPolicy.toDetails(order);
+
+        assertThat(summary.getAwaitingHubSince() != null).as("summary awaitingHubSince").isEqualTo(awaiting);
+        assertThat(summary.getHubResponseOverdueAfter() != null)
+                .as("summary hubResponseOverdueAfter").isEqualTo(awaiting);
+        assertThat(details.getAwaitingHubSince() != null).as("details awaitingHubSince").isEqualTo(awaiting);
+        assertThat(details.getHubResponseOverdueAfter() != null)
+                .as("details hubResponseOverdueAfter").isEqualTo(awaiting);
+    }
+
     @Test
     void toDetails_mapsExecutionBlockWithoutHandoffField() {
         MoneyMarketOrder order = executedWithHandoff();
@@ -318,6 +345,37 @@ class OrderRestMapperTest {
         MoneyMarketOrder order = receivedTerm();
         order.assignRoutingId(RoutingId.fromClientOrderId(order.getId()));
         return order;
+    }
+
+    private static MoneyMarketOrder clientSideIn(OrderStatus status) {
+        MoneyMarketOrder received = clientSideReceived();
+        return MoneyMarketOrder.reconstitute(
+                received.getId(),
+                received.getExternalOrderReference(),
+                received.getLegalEntityCode(),
+                received.getOrderType(),
+                received.getOrderOperation(),
+                received.getPortfolioNumber(),
+                received.getCurrency(),
+                received.getAmount(),
+                received.getValueDate(),
+                received.getMinimumRate(),
+                received.getTenor(),
+                null,
+                null,
+                received.getInstitutionCode(),
+                received.getCounterparty(),
+                status,
+                null,
+                null,
+                null,
+                null,
+                null,
+                received.getRoutingId(),
+                null,
+                null,
+                NOW,
+                NOW);
     }
 
     private static MoneyMarketOrder executedWithHandoff() {

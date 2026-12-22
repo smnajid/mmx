@@ -344,7 +344,7 @@ describe('ClientOrderListComponent', () => {
       expect(shown(1)).toBe('10m');
     });
 
-    it('shows no wait on an EXECUTED row or on a row without awaitingHubSince', () => {
+    it('shows no wait on a row without awaitingHubSince, whatever its status', () => {
       load([
         row({ orderId: 'a', status: OrderStatus.EXECUTED }),
         row({ orderId: 'b', awaitingHubSince: null, hubResponseOverdueAfter: null }),
