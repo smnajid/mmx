@@ -55,7 +55,7 @@ Role for an MMXUser who represents a **TradingClient**. Never sees the Desk; see
 _Avoid_: client user, settings user, onboarding officer.
 
 **Client order view**:
-Read-only list (and order detail) of the **client-side orders** of the active TradingClient scope, shown to a ClientRepresentative at `/client/orders` instead of the Desk; newest first, filterable by status, per OrderType. Shows the executed rate and rejection reason once the hub outcome is back; a rejected order also shows its **rejection origin** (list and detail): "Refused by hub trader" (`TRADER`), "Routing failed" (`ROUTING_FAILURE`), or "Origin not recorded" (rejected before origin tracking), so a client rep can tell the two apart. A Trader's order detail does not show it. A Trader scope is refused (403).
+Read-only list (and order detail) of the **client-side orders** of the active TradingClient scope, shown to a ClientRepresentative at `/client/orders` instead of the Desk; newest first, filterable by status, per OrderType. Shows how long each order has been **awaiting the hub**, marked when overdue (list column and detail). Shows the executed rate and rejection reason once the hub outcome is back; a rejected order also shows its **rejection origin** (list and detail): "Refused by hub trader" (`TRADER`), "Routing failed" (`ROUTING_FAILURE`), or "Origin not recorded" (rejected before origin tracking), so a client rep can tell the two apart. A Trader's order detail does not show it. A Trader scope is refused (403).
 _Avoid_: client desk, client queue (the client has no desk).
 
 **Assignment**:
@@ -128,6 +128,10 @@ The two are distinct domain objects with different identity and fields; they are
 
 **Routed** (OrderStatus, client-side only):
 The client-side order has been handed to the **TradingHub** and a hub-side order exists; awaiting the hub's terminal outcome. A client-side order's lifecycle is `Received → Routed → Executed → Accounted` (terminal alternatives `Rejected` / `Cancelled`) — it never enters `Assigned` (a TradingClient has no desk). `Executed` on the client-side is set by MMX, propagated synchronously from the **hub trader's execution** (see *Routing outcome propagation*), not by the back office. `Accounted` is reached separately on the client-side and hub-side orders (each side has its own contract, booking, and Transactions 2 confirmation). A hub-side order never uses `Routed`; it runs the normal `Received → Assigned → Executed → Accounted` lifecycle.
+
+**Awaiting the hub**:
+A routed **client-side order** whose **TradingHub** has not yet answered: status `Received` (**Leg A** unconfirmed) or `Routed` (**Leg B** pending). The wait runs from the client-side order's creation and is **overdue** past a per-status deployment threshold (not reference data). **Overdue is presentational only**: no status transition, rejection, cancellation, retry, event or scheduled scan follows from it (see *Silence is never terminal*). A **hub-side order** or native desk order is never awaiting the hub.
+_Avoid_: pending order, stuck order (as a status), timed out, expired.
 
 **Routing outcome propagation**:
 The hub's internal `Assigned` state does NOT propagate to the client-side order. When the hub trader executes the hub-side order, the client-side order is set to **`Executed`**, copying `ExecutedRate`, `ExecutionTime`, `DealingReference` (and contract-number rules per operation); the client-side counterparty is rendered as the client's own delegated-institution display name ("BNP via LOC"), not the hub's native institution. Other terminal outcomes propagate likewise: hub-side **Rejected** → client-side **Rejected**; hub-side **Cancelled** → client-side **Cancelled**. A **routing failure** (e.g. global-account lookup fails, or the hub refuses the routed order) → client-side order becomes **Rejected** with a routing reason.

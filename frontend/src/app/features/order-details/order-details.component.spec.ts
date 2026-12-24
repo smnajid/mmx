@@ -369,4 +369,79 @@ describe('OrderDetailsComponent', () => {
       expect(entry('Rejection reason')?.textContent?.trim()).toBe('Desk declined');
     });
   });
+
+  describe('awaiting the hub', () => {
+    const NOW = Date.parse('2026-05-03T12:00:00Z');
+    const waiting = (seconds: number): Partial<OrderDetails> => ({
+      status: OrderStatus.ROUTED,
+      awaitingHubSince: new Date(NOW - seconds * 1000).toISOString(),
+      hubResponseOverdueAfter: 'PT5M',
+    });
+
+    beforeEach(() => {
+      // Rebuild the component so that its ticker is created on the fake clock.
+      fixture.destroy();
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(NOW);
+      fixture = TestBed.createComponent(OrderDetailsComponent);
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    function open(role: 'TRADER' | 'CLIENT_REPRESENTATIVE', overrides: Partial<OrderDetails>) {
+      scopeRole.set(role);
+      getOrderDetails.mockReturnValue(of(stubDetails(overrides)));
+      fixture.detectChanges();
+    }
+
+    function entry(): string | null {
+      const dts = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('dt'));
+      const dt = dts.find((d) => d.textContent?.trim() === 'Awaiting hub');
+      return dt?.nextElementSibling?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+    }
+
+    function advance(ms: number) {
+      vi.advanceTimersByTime(ms);
+      fixture.detectChanges();
+    }
+
+    it('shows a ClientRepresentative the wait of a ROUTED order, first under the status', () => {
+      open('CLIENT_REPRESENTATIVE', waiting(47));
+      expect(entry()).toBe('47s');
+      const first = (fixture.nativeElement as HTMLElement).querySelector('dl dt');
+      expect(first?.textContent?.trim()).toBe('Awaiting hub');
+    });
+
+    it('advances the wait and marks it overdue without a refresh', () => {
+      open('CLIENT_REPRESENTATIVE', waiting(4 * 60 + 30));
+      expect(entry()).toBe('4m');
+      advance(30_000);
+      expect(entry()).toBe('5m');
+      advance(30_000);
+      expect(entry()).toBe('5m Overdue');
+    });
+
+    it('measures the wait from the time the order arrives', () => {
+      vi.setSystemTime(NOW + 20_000);
+      open('CLIENT_REPRESENTATIVE', waiting(50));
+      expect(entry()).toBe('1m');
+    });
+
+    it('stops its ticker on destroy', () => {
+      open('CLIENT_REPRESENTATIVE', waiting(10));
+      expect(vi.getTimerCount()).toBe(1);
+      fixture.destroy();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('shows no wait for an EXECUTED order', () => {
+      open('CLIENT_REPRESENTATIVE', { status: OrderStatus.EXECUTED });
+      expect(entry()).toBeNull();
+    });
+
+    it('never shows the wait to a Trader', () => {
+      open('TRADER', waiting(600));
+      expect(entry()).toBeNull();
+    });
+  });
 });

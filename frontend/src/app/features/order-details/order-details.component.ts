@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, RouterLink } from '@angular/router';
 import { OrderApiService } from '../../core/api/order-api.service';
 import { formatHttpError } from '../../core/http/format-http-error';
+import { TICK_MS, formatWait, isOverdue } from '../../core/models/awaiting-hub';
 import type {
   ExecuteOrderRequest,
   OrderDetails,
@@ -58,6 +59,15 @@ import { canShowAction, type OrderDetailAction } from './order-detail-actions';
         </header>
 
         <dl class="grid">
+          @if (trader.isClientRepresentative() && o.awaitingHubSince) {
+            <dt>Awaiting hub</dt>
+            <dd class="mono">
+              {{ waitOf(o.awaitingHubSince) }}
+              @if (overdue(o.awaitingHubSince, o.hubResponseOverdueAfter)) {
+                <span class="overdue">Overdue</span>
+              }
+            </dd>
+          }
           <dt>Amount</dt>
           <dd class="mono">{{ o.amount | number: '1.2-2' }} {{ o.currency }}</dd>
           <dt>Value date</dt>
@@ -432,6 +442,18 @@ import { canShowAction, type OrderDetailAction } from './order-detail-actions';
       font-size: 0.875rem;
     }
 
+    .overdue {
+      margin-left: 0.5rem;
+      padding: 0.1rem 0.35rem;
+      border: 1px solid currentColor;
+      border-radius: 3px;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--mmx-accent);
+    }
+
     .muted {
       margin-left: 0.5rem;
       color: var(--mmx-text-muted);
@@ -454,6 +476,7 @@ export class OrderDetailsComponent implements OnInit {
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   readonly acting = signal(false);
+  private readonly now = signal(Date.now());
   readonly cancelDialogOpen = signal(false);
   readonly rejectDialogOpen = signal(false);
   readonly rejectReasonDraft = signal('');
@@ -467,6 +490,11 @@ export class OrderDetailsComponent implements OnInit {
     link: ['/oncall', 'received'],
     label: 'Queues',
   });
+
+  constructor() {
+    const ticker = setInterval(() => this.now.set(Date.now()), TICK_MS);
+    this.destroyRef.onDestroy(() => clearInterval(ticker));
+  }
 
   ngOnInit(): void {
     this.applyQueuesReturnQuery(this.route.snapshot.queryParamMap);
@@ -653,11 +681,20 @@ export class OrderDetailsComponent implements OnInit {
     return canShowAction(o, this.trader.traderId(), action);
   }
 
+  waitOf(since: string): string {
+    return formatWait(this.now() - Date.parse(since));
+  }
+
+  overdue(since: string, threshold: string | null | undefined): boolean {
+    return isOverdue(since, threshold, this.now());
+  }
+
   private fetch(orderId: string): void {
     this.loading.set(true);
     this.error.set(null);
     this.api.getOrderDetails(orderId, this.trader.traderId()).subscribe({
       next: (details) => {
+        this.now.set(Date.now());
         this.order.set(details);
         this.loading.set(false);
       },

@@ -13,7 +13,7 @@
 ## Layers
 - `core/api/generated/*.ts` — OpenAPI-derived types (DO NOT hand-edit; `npm run generate:api` regenerates; `pre*` hooks run it automatically for start/build/test; a fresh worktree also needs `npm run generate:api:widget` before a single-spec `ng test`, else TS2307).
 - `core/api/*-api.service.ts` — HTTP clients (orders, settings, session, delegated grants, global accounts, order-creation options); `core/api/user-api-headers.ts` = `X-User-Id` helper.
-- `core/models/` — TS enums/models (`rejection-origin.ts` `rejectionOriginLabel` shared by client list + detail; generated types drop the contract `null` on `rejectionOrigin`/`handoffStatus`, restored by `WithAppOrderEnums` in `order.model.ts`); `core/trader/` — `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts`.
+- `core/models/` — TS enums/models (`rejection-origin.ts` `rejectionOriginLabel` shared by client list + detail; `awaiting-hub.ts` `formatWait`/`isOverdue`/`TICK_MS`, the threshold always comes from the response, never the browser; generated types drop the contract `null` on `rejectionOrigin`/`handoffStatus`, restored by `WithAppOrderEnums` in `order.model.ts`); `core/trader/` — `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts`.
 - `shared/components/` — `order-table`, `status-badge`, `confirm-dialog`; `shared/amount-input/` — amount parsing directive (mirrored in widget project).
 
 ## Institution settings (`features/institution-settings/`)

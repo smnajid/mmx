@@ -108,7 +108,7 @@ mmx-bootstrap
 |--------|------|------------------|
 | `mmx-domain` | Entities, enums, policies, domain exceptions | Status rules, `MoneyMarketOrder`, `Institution` (+ `HubInstitutionLink`, `CounterpartyAccounts`), `ClientEnablement`/`EffectiveEnablement`, `NewBusinessPolicy`, `CounterpartyAccountPolicy`, `OnCallRateSegment`, `TermRate`, `UserScope`, `DelegatedGrantKey`, `GlobalAccount`, `RoutedOrderLink` |
 | `mmx-application` | Use cases (`port/in`), ports (`port/out`), services, commands | Business orchestration — **prefer over adapters** |
-| `mmx-adapter-in-rest` | REST controllers, mappers, `GlobalExceptionHandler` | HTTP surface (thin — no business rules) |
+| `mmx-adapter-in-rest` | REST controllers, mappers, `GlobalExceptionHandler`, `config/AwaitingHubJsonConfiguration` (omits the absent awaiting-hub fields) | HTTP surface (thin — no business rules) |
 | `mmx-adapter-out-persistence` | JPA entities, Spring Data repos, `Jpa*Repository` adapters, `RequestScopeContextProvider` | DB mapping, Flyway-backed tables, tenancy-scoped queries |
 | `mmx-adapter-out-messaging` | Outbox, handoff relay workers, payload mappers | Async back-office publish; institution export (`InstitutionExportOutboxAdapter`, `InstitutionUpdatedV1PayloadMapper`, `InstitutionExportRelay`/`InstitutionExportRelayWorker`, toggle `mmx.institution.outbox.relay-enabled`) |
 | `mmx-adapter-out-integration` | `UuidReferenceGenerator`, cross-org REST adapters | Reference generation, leg-A client, `RemoteHubInstitutionCatalog` (remote client's read of the hub's `/cross-org/reference/institutions`), `RemoteManagedCurrencyRepository` / `RemoteDelegatedGrantRepository`, `RemoteTermRateRepository` + read-only `RemoteOnCallRateRepository` (PM order-creation rates from the hub's grant-scoped `/cross-org/reference/term-rates/latest` and `/oncall-segments`; a failed hub read throws `HubReferenceDataUnavailableException` → 503) |
@@ -159,7 +159,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 ### Application layer patterns
 
 - **Orders:** `DeskOrderQueryService`, `AssignmentService`, `ExecuteOrderService`, `OrderLifecycleService`, `UpdateOrderService`, `IntakeService`, `ListLiveContractsService`, …
-- **Client order view:** `ClientOrderQueryService` (port `ClientOrderQueries`; `OrderRepository.findClientOrders`, paged by created_at desc; CLIENT_REPRESENTATIVE only)
+- **Client order view:** `ClientOrderQueryService` (port `ClientOrderQueries`; `OrderRepository.findClientOrders`, paged by created_at desc; CLIENT_REPRESENTATIVE only); awaiting-hub thresholds via `HubResponsePolicyQuery` (`HubResponsePolicyService`; `mmx.routing.awaiting-hub.*`)
 - **Identity:** `ResolveUserScopeService`, `ReScopeService`, `ListHeldScopesService` (`ListHeldScopesUseCase`/`HeldScopes`); port `ScopeContextProvider`. Package-private helpers: `OrganisationScopes` (filters scopes to this deployment's Organisation), `DeskRoleGuard` (Trader-only desk reads + assign/unassign/execute/cancel/reject; forbidden = `UnauthorizedUserException` → 403 `UNAUTHORIZED_TRADER`)
 - **On-call rates:** `AddOnCallRateService`, `ConfirmOnCallRateService`, `ListOnCallRateSegmentsService`, `CancelOnCallRateService`, …
 - **Term rates:** `UploadTermRatesService`, `ListTermRatesForDayService`, … + `application/termrate/` CSV parsing
@@ -208,7 +208,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 |--------------|----------------|-------|
 | `/oncall/{received\|assigned\|executed}` | `features/oncall-orders/`, shared `assigned-orders/`, `received-orders/` | Default entry: `/oncall/received`; guarded by `traderDeskGuard` (client rep → `/client/orders`) |
 | `/term/{…}` | `features/term-orders/` | Same queue pattern; guarded by `traderDeskGuard` |
-| `/client/orders` | `features/client-orders/` | ClientRepresentative order list (tabs, status filter, paging, Refresh, rejection origin); guarded by `clientRepresentativeGuard` (Trader → desk) |
+| `/client/orders` | `features/client-orders/` | ClientRepresentative order list (tabs, status filter, paging, Refresh, rejection origin, awaiting-hub wait); guarded by `clientRepresentativeGuard` (Trader → desk) |
 | `/orders/:id` | `features/order-details/` | Optional `?ws=&queue=` for desk highlight + back; read-only for client rep (shows rejection origin), back link to `/client/orders` |
 | `/settings/*` | `features/settings/settings-shell` + child routes | ClientRepresentative entry; desk users can navigate here |
 | `/dev/widget-playground` | `features/widget-playground/` | Dev-only PM widget harness (`isDevMode()`) |
@@ -235,7 +235,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 | `core/api/generated/*.ts` | OpenAPI-derived types (regenerate via `npm run generate:api`) |
 | `core/api/*-api.service.ts` | HTTP clients (orders, settings, session, delegated grants, global accounts, order-creation options) |
 | `core/api/user-api-headers.ts` | `X-User-Id` header helper |
-| `core/models/` | TS enums/models (`order-status`, `handoff-status`, `rejection-origin` label helper, …) |
+| `core/models/` | TS enums/models (`order-status`, `handoff-status`, `rejection-origin` label helper, `awaiting-hub` wait/overdue helpers, …) |
 | `core/trader/` | `TraderContextService`, `DeskReturnService`, `trader-desk.guard.ts`, `client-representative.guard.ts`, `received-view-mode.service.ts` |
 | `shared/components/` | `order-table`, `status-badge`, `confirm-dialog` |
 | `shared/amount-input/` | Amount parsing directive (also mirrored in widget project) |

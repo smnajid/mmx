@@ -36,6 +36,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,7 +87,7 @@ class OrderExecutionControllerTest {
     @BeforeEach
     void setUp() {
         OrderControllerTestSupport.stubDefaultScope(resolveUserScopeUseCase);
-        OrderRestMapper mapper = new OrderRestMapper();
+        OrderRestMapper mapper = new OrderRestMapper(status -> Optional.empty());
         mockMvc =
                 standaloneSetup(
                                 new OrderManagementController(

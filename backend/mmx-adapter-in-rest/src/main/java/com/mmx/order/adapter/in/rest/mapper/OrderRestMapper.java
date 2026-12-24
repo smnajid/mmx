@@ -18,6 +18,7 @@ import com.mmx.order.application.command.ExecuteOrderCommand;
 import com.mmx.order.application.command.ReceiveOrderCommand;
 import com.mmx.order.application.command.RejectOrderCommand;
 import com.mmx.order.application.command.UpdateOrderCommand;
+import com.mmx.order.application.port.in.HubResponsePolicyQuery;
 import com.mmx.order.application.port.in.OrderPage;
 import com.mmx.order.application.port.in.IntakeUseCase;
 import com.mmx.order.domain.model.Assignment;
@@ -35,6 +36,7 @@ import com.mmx.order.domain.exception.InvalidOrderException;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.UUID;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -43,6 +45,12 @@ import java.time.ZoneOffset;
 public class OrderRestMapper {
 
     private static final ZoneOffset UTC = ZoneOffset.UTC;
+
+    private final HubResponsePolicyQuery hubResponsePolicy;
+
+    public OrderRestMapper(HubResponsePolicyQuery hubResponsePolicy) {
+        this.hubResponsePolicy = hubResponsePolicy;
+    }
 
     public OrderSummaryResponse toSummary(MoneyMarketOrder order) {
         Assignment assignment = order.getAssignment();
@@ -75,6 +83,9 @@ public class OrderRestMapper {
                 && order.getHandoffStatus() != null) {
             summary.setHandoffStatus(HandoffStatus.fromValue(order.getHandoffStatus().name()));
         }
+        hubWait(order).ifPresent(hubWait -> summary
+                .awaitingHubSince(hubWait.since())
+                .hubResponseOverdueAfter(hubWait.overdueAfter()));
         return summary;
     }
 
@@ -120,8 +131,21 @@ public class OrderRestMapper {
         }
         d.setRejectionReason(order.getRejectionReason());
         d.setRejectionOrigin(toRejectionOrigin(order));
+        hubWait(order).ifPresent(hubWait -> d
+                .awaitingHubSince(hubWait.since())
+                .hubResponseOverdueAfter(hubWait.overdueAfter()));
         return d;
     }
+
+    /** The two awaiting-hub fields, so that a response carries both of them or neither. */
+    private Optional<HubWait> hubWait(MoneyMarketOrder order) {
+        return order.awaitingHubSince()
+                .flatMap(since -> hubResponsePolicy.overdueAfter(order.getStatus())
+                        .map(overdueAfter -> new HubWait(
+                                OffsetDateTime.ofInstant(since, UTC), overdueAfter.toString())));
+    }
+
+    private record HubWait(OffsetDateTime since, String overdueAfter) {}
 
     private static RejectionOrigin toRejectionOrigin(MoneyMarketOrder order) {
         return order.getRejectionOrigin() != null

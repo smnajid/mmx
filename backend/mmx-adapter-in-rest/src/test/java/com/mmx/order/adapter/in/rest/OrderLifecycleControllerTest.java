@@ -33,6 +33,7 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -79,7 +80,7 @@ class OrderLifecycleControllerTest {
     @BeforeEach
     void setUp() {
         OrderControllerTestSupport.stubDefaultScope(resolveUserScopeUseCase);
-        OrderRestMapper mapper = new OrderRestMapper();
+        OrderRestMapper mapper = new OrderRestMapper(status -> Optional.empty());
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mockMvc =

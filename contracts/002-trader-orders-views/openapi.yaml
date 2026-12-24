@@ -1393,6 +1393,23 @@ components:
             propagated hub-trader reject); `ROUTING_FAILURE` = the route itself failed (no hub-side order
             lifecycle exists, or the route never completed). Set on rejected orders only; null when the order is
             not rejected or was rejected before origin tracking.
+        awaitingHubSince:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When this client-side order began awaiting its TradingHub: its creation time, while the status is
+            RECEIVED (leg A unconfirmed) or ROUTED (leg B pending). Omitted for a hub-side order, for a native
+            desk order, and once a terminal outcome has arrived (omit-null serialization).
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+        hubResponseOverdueAfter:
+          type: string
+          nullable: true
+          description: |
+            ISO-8601 duration after which this wait is overdue, for this order's status. Set whenever
+            awaitingHubSince is set, and omitted whenever it is not. The client compares it against the elapsed
+            time; the threshold itself is a deployment setting and is never chosen client-side.
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
 
     HandoffStatus:
       type: string
@@ -1517,6 +1534,23 @@ components:
         updatedAt:
           type: string
           format: date-time
+        awaitingHubSince:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When this client-side order began awaiting its TradingHub: its creation time, while the status is
+            RECEIVED (leg A unconfirmed) or ROUTED (leg B pending). Omitted for a hub-side order, for a native
+            desk order, and once a terminal outcome has arrived (omit-null serialization).
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+        hubResponseOverdueAfter:
+          type: string
+          nullable: true
+          description: |
+            ISO-8601 duration after which this wait is overdue, for this order's status. Set whenever
+            awaitingHubSince is set, and omitted whenever it is not. The client compares it against the elapsed
+            time; the threshold itself is a deployment setting and is never chosen client-side.
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
 
     OrderSummaryPage:
       type: object
