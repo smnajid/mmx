@@ -7,6 +7,7 @@ import com.mmx.order.application.port.in.OrderPage;
 import com.mmx.order.application.port.out.ExecutedSubscriptionContract;
 import com.mmx.order.application.port.out.ExecutedSubscriptionContractInfo;
 import com.mmx.order.application.port.out.OrderRepository;
+import com.mmx.order.domain.exception.DuplicateClientOrderException;
 import com.mmx.order.domain.exception.DuplicateRoutedHubOrderException;
 import com.mmx.order.domain.model.*;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -17,11 +18,15 @@ import org.springframework.data.domain.Sort;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 public class JpaOrderRepository implements OrderRepository {
+
+    /** Intake idempotency key, created by migration V18. */
+    private static final String EXTERNAL_REFERENCE_UNIQUE_INDEX = "idx_order_ext_ref_entity";
 
     private final SpringDataOrderRepository springDataRepository;
     private final OrderPersistenceMapper mapper;
@@ -54,6 +59,33 @@ public class JpaOrderRepository implements OrderRepository {
         }
         var saved = springDataRepository.save(entity);
         return mapper.toDomain(saved);
+    }
+
+    @Override
+    public MoneyMarketOrder saveNewClientOrder(MoneyMarketOrder order) {
+        try {
+            return mapper.toDomain(springDataRepository.saveAndFlush(mapper.toEntity(order)));
+        } catch (DataIntegrityViolationException violation) {
+            if (!isExternalReferenceCollision(violation)) {
+                throw violation;
+            }
+            throw new DuplicateClientOrderException(
+                    "An order with externalOrderReference " + order.getExternalOrderReference().value()
+                            + " already exists for " + order.getLegalEntityCode().value(),
+                    violation);
+        }
+    }
+
+    /** Both PostgreSQL and H2 name the violated index in the driver message; they differ only in case. */
+    private static boolean isExternalReferenceCollision(DataIntegrityViolationException violation) {
+        return String.valueOf(violation.getMostSpecificCause().getMessage())
+                .toLowerCase(Locale.ROOT)
+                .contains(EXTERNAL_REFERENCE_UNIQUE_INDEX);
+    }
+
+    @Override
+    public Optional<MoneyMarketOrder> findByIdForUpdate(UUID id) {
+        return springDataRepository.findByIdForUpdate(id).map(mapper::toDomain);
     }
 
     @Override

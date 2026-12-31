@@ -11,6 +11,8 @@ import com.mmx.order.application.port.out.ManagedCurrencyRepository;
 import com.mmx.order.application.port.out.OpenPositionPort;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.OrganisationRepository;
+import com.mmx.order.application.port.out.UnitOfWork;
+import com.mmx.order.domain.exception.DuplicateClientOrderException;
 import com.mmx.order.domain.exception.InvalidOrderException;
 import com.mmx.order.domain.model.HubLocality;
 import com.mmx.order.domain.model.ContractNumber;
@@ -27,6 +29,11 @@ import com.mmx.order.domain.policy.OrderAgainstInstitutionPolicy;
 
 import java.util.Optional;
 
+/**
+ * Portfolio Management order intake. Native and same-deployment routed intake run in one {@link UnitOfWork}.
+ * For a TradingClient whose hub is in another deployment, {@link RemoteRoutedOrderIntake} opens its own short
+ * units of work around the remote calls, so nothing wraps this path.
+ */
 public final class IntakeService implements IntakeUseCase {
 
     static final String AUDIT_ACTOR_SYSTEM = "PORTFOLIO_MANAGEMENT";
@@ -47,6 +54,7 @@ public final class IntakeService implements IntakeUseCase {
     private final RoutedOrderIntake routedOrderIntake;
     private final AuditLogger auditLogger;
     private final Clock clock;
+    private final UnitOfWork unitOfWork;
     private final HubLocalityResolver hubLocalityResolver;
     private final RemoteRoutedOrderIntake remoteRoutedOrderIntake;
 
@@ -60,7 +68,8 @@ public final class IntakeService implements IntakeUseCase {
             OrganisationCode portfolioManagementOrganisation,
             RoutedOrderIntake routedOrderIntake,
             AuditLogger auditLogger,
-            Clock clock) {
+            Clock clock,
+            UnitOfWork unitOfWork) {
         this(
                 orderRepository,
                 managedCurrencyRepository,
@@ -72,6 +81,7 @@ public final class IntakeService implements IntakeUseCase {
                 routedOrderIntake,
                 auditLogger,
                 clock,
+                unitOfWork,
                 null,
                 null);
     }
@@ -87,6 +97,7 @@ public final class IntakeService implements IntakeUseCase {
             RoutedOrderIntake routedOrderIntake,
             AuditLogger auditLogger,
             Clock clock,
+            UnitOfWork unitOfWork,
             HubLocalityResolver hubLocalityResolver,
             RemoteRoutedOrderIntake remoteRoutedOrderIntake) {
         this.orderRepository = orderRepository;
@@ -101,6 +112,7 @@ public final class IntakeService implements IntakeUseCase {
         this.routedOrderIntake = routedOrderIntake;
         this.auditLogger = auditLogger;
         this.clock = clock;
+        this.unitOfWork = unitOfWork;
         this.hubLocalityResolver = hubLocalityResolver;
         this.remoteRoutedOrderIntake = remoteRoutedOrderIntake;
     }
@@ -108,20 +120,26 @@ public final class IntakeService implements IntakeUseCase {
     @Override
     public Result receive(ReceiveOrderCommand command) {
         LegalEntity entity = resolveLegalEntityForIntake(command.legalEntityCode());
-
-        var existingOpt =
-                orderRepository.findByLegalEntityAndExternalReference(
-                        command.legalEntityCode(), command.externalOrderReference());
-        if (existingOpt.isPresent()) {
-            MoneyMarketOrder existing = existingOpt.get();
-            auditLogger.log(existing.getId(), EVENT_DUPLICATE_RECEIVE_IGNORED, AUDIT_ACTOR_SYSTEM, clock.now());
-            return new Result(existing.getId(), existing.getStatus(), false);
+        if (entity.isTradingClient() && isRemoteHub(entity)) {
+            return receiveRoutedRemote(command, entity);
         }
+        return unitOfWork.execute(() -> receiveLocally(command, entity));
+    }
 
-        if (entity.isTradingClient()) {
-            return receiveRouted(command, entity);
-        }
-        return receiveHub(command);
+    private Result receiveLocally(ReceiveOrderCommand command, LegalEntity entity) {
+        return answerDuplicate(command)
+                .orElseGet(() -> entity.isTradingClient() ? receiveRouted(command, entity) : receiveHub(command));
+    }
+
+    private Optional<Result> answerDuplicate(ReceiveOrderCommand command) {
+        return orderRepository
+                .findByLegalEntityAndExternalReference(
+                        command.legalEntityCode(), command.externalOrderReference())
+                .map(existing -> {
+                    auditLogger.log(
+                            existing.getId(), EVENT_DUPLICATE_RECEIVE_IGNORED, AUDIT_ACTOR_SYSTEM, clock.now());
+                    return new Result(existing.getId(), existing.getStatus(), false);
+                });
     }
 
     private Result receiveHub(ReceiveOrderCommand command) {
@@ -158,9 +176,6 @@ public final class IntakeService implements IntakeUseCase {
     }
 
     private Result receiveRouted(ReceiveOrderCommand command, LegalEntity clientEntity) {
-        if (isRemoteHub(clientEntity)) {
-            return receiveRoutedRemote(command, clientEntity);
-        }
         Optional<Institution> onboarded =
                 routedOrderIntake.findOnboarded(command.institutionCode(), clientEntity.getCode());
         if (onboarded.isPresent()) {
@@ -189,20 +204,23 @@ public final class IntakeService implements IntakeUseCase {
         return locality != null && locality.isRemote();
     }
 
+    /**
+     * Audit of a routed or refused remote order belongs to the step that made it so. Two submissions can both
+     * pass the duplicate check; the one that loses the race to be saved is answered as a duplicate.
+     */
     private Result receiveRoutedRemote(ReceiveOrderCommand command, LegalEntity clientEntity) {
+        Optional<Result> duplicate = answerDuplicate(command);
+        if (duplicate.isPresent()) {
+            return duplicate.get();
+        }
         // The routed path never bypasses the lifecycle rule: the client stores its executed Subscriptions under
         // its own onboarded institution code, and the hub cannot check them.
         validateLifecycleInstitutionMatchesContract(command, command.institutionCode());
-        Result result = remoteRoutedOrderIntake.completeIntake(command, clientEntity);
-        if (result.newlyCreated()) {
-            if (result.status() == OrderStatus.ROUTED) {
-                auditLogger.log(result.orderId(), EVENT_ORDER_ROUTED, AUDIT_ACTOR_SYSTEM, clock.now());
-            } else if (result.status() == OrderStatus.REJECTED) {
-                auditLogger.log(
-                        result.orderId(), EVENT_ORDER_ROUTING_REJECTED, AUDIT_ACTOR_SYSTEM, clock.now());
-            }
+        try {
+            return remoteRoutedOrderIntake.completeIntake(command, clientEntity);
+        } catch (DuplicateClientOrderException lostRace) {
+            return answerDuplicate(command).orElseThrow(() -> lostRace);
         }
-        return result;
     }
 
     private LegalEntity resolveLegalEntityForIntake(LegalEntityCode legalEntityCode) {

@@ -20,7 +20,22 @@ public interface OrderRepository {
 
     MoneyMarketOrder save(MoneyMarketOrder order);
 
+    /**
+     * Inserts a new client-side order and reports a collision on {@code (legalEntityCode,
+     * externalOrderReference)} at once, inside the caller's transaction.
+     *
+     * @throws com.mmx.order.domain.exception.DuplicateClientOrderException when an order with the same
+     *     LegalEntity and external order reference already exists; every other violation propagates unchanged
+     */
+    MoneyMarketOrder saveNewClientOrder(MoneyMarketOrder order);
+
     Optional<MoneyMarketOrder> findById(UUID id);
+
+    /**
+     * Reads an order under a row lock held until the current transaction ends, so that a concurrent writer of
+     * the same row waits. Returns the last committed state. Requires an existing transaction.
+     */
+    Optional<MoneyMarketOrder> findByIdForUpdate(UUID id);
 
     Optional<MoneyMarketOrder> findByExternalOrderReference(ExternalOrderReference reference);
 
