@@ -86,14 +86,17 @@ class RemoteRoutingGatewayCircuitTest {
         ResilientRemoteRoutingGateway gateway = gateway(3);
         hub.unanswered();
         hub.unanswered();
-        hub.unanswered();
+        RemoteRoutingTransientFailureException tripping = hub.unanswered();
 
         unanswered(gateway);
         unanswered(gateway);
         assertThat(signals).isEmpty();
-        assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingCircuitOpenException.class);
+        // it was sent, so it fails as itself and not as a refusal
+        assertThatThrownBy(() -> gateway.route(request())).isSameAs(tripping);
 
         assertThat(signals).containsExactly(new Signal(3, T0));
+        assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingCircuitOpenException.class);
+        assertThat(hub.calls()).isEqualTo(3);
     }
 
     @Test
@@ -184,9 +187,9 @@ class RemoteRoutingGatewayCircuitTest {
     void aFailedProbeReopensTheCircuitForAnotherRecoveryDuration() {
         ResilientRemoteRoutingGateway gateway = open();
         now = T0.plus(RECOVERY);
-        hub.unanswered();
+        RemoteRoutingTransientFailureException probe = hub.unanswered();
 
-        assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingCircuitOpenException.class);
+        assertThatThrownBy(() -> gateway.route(request())).isSameAs(probe);
         now = now.plus(RECOVERY).minusMillis(1);
         assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingCircuitOpenException.class);
 
@@ -219,6 +222,7 @@ class RemoteRoutingGatewayCircuitTest {
 
         unanswered(gateway);
         assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingInvalidRequestException.class);
+        unanswered(gateway);
 
         assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingCircuitOpenException.class);
     }
@@ -271,8 +275,7 @@ class RemoteRoutingGatewayCircuitTest {
         RemoteRoutingTransientFailureException slow = new RemoteRoutingTransientFailureException("slow timeout");
         hub.then(() -> {
             // while this request is still on the wire, another one trips the circuit
-            assertThatThrownBy(() -> gateway.route(request()))
-                    .isInstanceOf(RemoteRoutingCircuitOpenException.class);
+            unanswered(gateway);
             now = now.plusSeconds(10);
             throw slow;
         });
@@ -312,10 +315,9 @@ class RemoteRoutingGatewayCircuitTest {
         for (int i = 0; i < failureThreshold; i++) {
             hub.unanswered();
         }
-        for (int i = 1; i < failureThreshold; i++) {
+        for (int i = 0; i < failureThreshold; i++) {
             unanswered(gateway);
         }
-        assertThatThrownBy(() -> gateway.route(request())).isInstanceOf(RemoteRoutingCircuitOpenException.class);
         return gateway;
     }
 

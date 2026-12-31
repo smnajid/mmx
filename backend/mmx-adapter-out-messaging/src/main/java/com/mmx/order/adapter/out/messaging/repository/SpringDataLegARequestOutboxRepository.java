@@ -23,4 +23,9 @@ public interface SpringDataLegARequestOutboxRepository extends JpaRepository<Leg
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     Optional<LegARequestOutboxEntity> lockNextDue(@Param("now") Instant now);
+
+    /** Locks one request until the transaction ends, waiting for whoever holds it. */
+    @Query(value = "SELECT * FROM leg_a_request_outbox WHERE routing_id = :routingId FOR UPDATE",
+            nativeQuery = true)
+    Optional<LegARequestOutboxEntity> lockByRoutingId(@Param("routingId") UUID routingId);
 }

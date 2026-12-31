@@ -17,11 +17,12 @@ import java.time.Instant;
  * resending is owned by the stored requests, not by this gateway.
  *
  * <p>After {@link RemoteRoutingCircuitPolicy#failureThreshold()} consecutive unanswered requests the circuit
- * opens: the operational signal is emitted and calls fail fast with
- * {@link RemoteRoutingCircuitOpenException}. Once {@link RemoteRoutingCircuitPolicy#recoveryDuration()} has
- * passed, exactly one caller is let through as a probe; an answer closes the circuit, silence reopens it. A
- * {@link RemoteRoutingInvalidRequestException} concerns one request, so it does not count, and on a probe it
- * shows the hub is reachable.
+ * opens: the operational signal is emitted and later calls fail fast with
+ * {@link RemoteRoutingCircuitOpenException}. That exception always means the request was not sent; the
+ * request that opens the circuit was sent, so it fails as itself. Once
+ * {@link RemoteRoutingCircuitPolicy#recoveryDuration()} has passed, exactly one caller is let through as a
+ * probe; an answer closes the circuit, silence reopens it. A {@link RemoteRoutingInvalidRequestException}
+ * concerns one request, so it does not count, and on a probe it shows the hub is reachable.
  *
  * <p>Thread-safe: request threads and the resend relay share one instance. The delegate is called without
  * holding the lock.
@@ -63,12 +64,7 @@ public final class ResilientRemoteRoutingGateway implements RemoteRoutingGateway
             }
             throw invalid;
         } catch (RemoteRoutingTransientFailureException silence) {
-            if (recordSilence(request, probe)) {
-                throw new RemoteRoutingCircuitOpenException(
-                        "Remote routing circuit opened for " + request.originatingLegalEntityCode()
-                                + "; client-side order stays RECEIVED",
-                        silence);
-            }
+            recordSilence(request, probe);
             throw silence;
         } catch (RuntimeException | Error unexpected) {
             if (probe) {
@@ -97,19 +93,15 @@ public final class ResilientRemoteRoutingGateway implements RemoteRoutingGateway
         consecutiveFailures = 0;
     }
 
-    /**
-     * Returns whether this silence opened the circuit. A late failure of a request sent before the circuit
-     * opened changes nothing.
-     */
-    private synchronized boolean recordSilence(RemoteRoutingRequest request, boolean probe) {
+    /** A late failure of a request sent before the circuit opened changes nothing. */
+    private synchronized void recordSilence(RemoteRoutingRequest request, boolean probe) {
         consecutiveFailures++;
         if (!probe && (state != State.CLOSED || consecutiveFailures < policy.failureThreshold())) {
-            return false;
+            return;
         }
         state = State.OPEN;
         openedAt = clock.now();
         signalPort.emitRemoteRoutingCircuitOpen(request, consecutiveFailures, openedAt);
-        return true;
     }
 
     /** The probe ended without telling anything about the hub: the next caller probes instead. */

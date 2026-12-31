@@ -35,8 +35,8 @@ public final class LegAHandshake {
     public enum Outcome {
         ANSWERED,
         UNANSWERED,
-        /** Sending is suspended: nothing was sent, or the request that tripped the circuit went unanswered. */
-        CIRCUIT_OPEN
+        /** The circuit is open, so sending is suspended and nothing was sent. */
+        NOT_SENT
     }
 
     private final RemoteRoutingGateway remoteRoutingGateway;
@@ -66,7 +66,7 @@ public final class LegAHandshake {
         try {
             response = remoteRoutingGateway.route(request);
         } catch (RemoteRoutingCircuitOpenException suspended) {
-            return Outcome.CIRCUIT_OPEN;
+            return Outcome.NOT_SENT;
         } catch (RemoteRoutingTransientFailureException silence) {
             return Outcome.UNANSWERED;
         }

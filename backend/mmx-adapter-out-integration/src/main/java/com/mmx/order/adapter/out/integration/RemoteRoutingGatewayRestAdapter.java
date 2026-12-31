@@ -19,6 +19,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * CGEG leg-A REST client. Posts a {@link RemoteRoutingRequest} to the LODH inbound
@@ -27,6 +31,10 @@ import java.time.Instant;
  * request is resent: 400 throws {@link RemoteRoutingInvalidRequestException}, which concerns this request
  * only and does not count toward the caller's circuit breaker; any other status or a transport error throws
  * {@link RemoteRoutingTransientFailureException}, which does. One call sends one request.
+ *
+ * <p>The whole exchange, response body included, ends within the time limit; an exchange still running then, or
+ * whose caller is interrupted, is cancelled. {@link HttpRequest.Builder#timeout} would not do: it stops counting
+ * once the response headers arrive.
  *
  * <p>Spec: {@code order-routing} — cross-org routing transport backbone.
  */
@@ -40,17 +48,20 @@ public final class RemoteRoutingGatewayRestAdapter implements RemoteRoutingGatew
     private final String baseUrl;
     private final String credentialKey;
     private final HttpClient httpClient;
+    private final Duration timeLimit;
 
     public RemoteRoutingGatewayRestAdapter(String baseUrl, String credentialKey) {
-        this(baseUrl, credentialKey, HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .build());
+        this(baseUrl, credentialKey, Duration.ofSeconds(10));
     }
 
-    RemoteRoutingGatewayRestAdapter(String baseUrl, String credentialKey, HttpClient httpClient) {
+    /** @param timeLimit how long one exchange may take; shortened by tests */
+    RemoteRoutingGatewayRestAdapter(String baseUrl, String credentialKey, Duration timeLimit) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.credentialKey = credentialKey;
-        this.httpClient = httpClient;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+        this.timeLimit = timeLimit;
     }
 
     @Override
@@ -59,13 +70,12 @@ public final class RemoteRoutingGatewayRestAdapter implements RemoteRoutingGatew
             String json = JSON.writeValueAsString(toRequestBody(request));
             HttpRequest httpRequest = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/api/v1/cross-org/routed-orders"))
-                    .timeout(Duration.ofSeconds(10))
                     .header("Content-Type", "application/json")
                     .header(CREDENTIAL_HEADER, credentialKey)
                     .POST(HttpRequest.BodyPublishers.ofString(json))
                     .build();
 
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = exchange(httpRequest);
             int status = response.statusCode();
 
             if (status == 200) {
@@ -84,10 +94,37 @@ public final class RemoteRoutingGatewayRestAdapter implements RemoteRoutingGatew
                     "LODH leg-A returned HTTP " + status + ": " + response.body());
         } catch (RemoteRoutingTransientFailureException ex) {
             throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw noAnswer(request, ex);
+        } catch (ExecutionException ex) {
+            throw noAnswer(request, ex.getCause());
         } catch (Exception ex) {
-            throw new RemoteRoutingTransientFailureException(
-                    "LODH leg-A transport failure: " + ex.getMessage(), ex);
+            throw noAnswer(request, ex);
         }
+    }
+
+    private HttpResponse<String> exchange(HttpRequest request)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        CompletableFuture<HttpResponse<String>> exchange =
+                httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        try {
+            return exchange.get(timeLimit.toNanos(), TimeUnit.NANOSECONDS);
+        } finally {
+            // Cancels the exchange if it is still running; a completed one is unaffected.
+            exchange.cancel(true);
+        }
+    }
+
+    private static RemoteRoutingTransientFailureException noAnswer(
+            RemoteRoutingRequest request, Throwable failure) {
+        // Only the class name is logged: a message can quote the request or the response.
+        log.warn(
+                "Leg-A request got no answer, routingId={} failure={}",
+                request.routingId(),
+                failure.getClass().getSimpleName());
+        return new RemoteRoutingTransientFailureException(
+                "LODH leg-A transport failure: " + failure.getMessage(), failure);
     }
 
     private static LegARequestBody toRequestBody(RemoteRoutingRequest req) {

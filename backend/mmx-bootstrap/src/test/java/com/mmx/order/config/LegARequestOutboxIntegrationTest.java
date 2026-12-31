@@ -2,7 +2,7 @@ package com.mmx.order.config;
 
 import com.mmx.order.MmxApplication;
 import com.mmx.order.application.port.out.LegARequestOutbox;
-import com.mmx.order.application.port.out.LegARequestOutbox.LegARequest;
+import com.mmx.order.application.port.out.LegARequestOutbox.Claim;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.UnitOfWork;
@@ -126,18 +126,18 @@ class LegARequestOutboxIntegrationTest extends SharedPostgresTestBase {
         ExecutorService instances = Executors.newFixedThreadPool(2);
         try {
             // One instance holds its claim open: not yet committed.
-            Future<Optional<LegARequest>> held = instances.submit(() -> unitOfWork.execute(() -> {
-                Optional<LegARequest> claimed = outbox.claimNextDue(due);
+            Future<Optional<Claim>> held = instances.submit(() -> unitOfWork.execute(() -> {
+                Optional<Claim> claimed = outbox.claimNextDue(due);
                 firstClaimed.countDown();
                 awaitQuietly(release);
                 return claimed;
             }));
             assertThat(firstClaimed.await(10, TimeUnit.SECONDS)).isTrue();
 
-            Optional<LegARequest> other = claimWithoutWaiting(instances, due);
-            Optional<LegARequest> none = claimWithoutWaiting(instances, due);
+            Optional<Claim> other = claimWithoutWaiting(instances, due);
+            Optional<Claim> none = claimWithoutWaiting(instances, due);
             release.countDown();
-            Optional<LegARequest> claimed = held.get(10, TimeUnit.SECONDS);
+            Optional<Claim> claimed = held.get(10, TimeUnit.SECONDS);
 
             assertThat(claimed).isPresent();
             assertThat(other).isPresent();
@@ -154,10 +154,14 @@ class LegARequestOutboxIntegrationTest extends SharedPostgresTestBase {
     void aClaimedRequest_isTheStoredOne() {
         MoneyMarketOrder order = storeOrderWithRequest();
 
-        Optional<LegARequest> claimed =
+        Optional<Claim> claimed =
                 unitOfWork.execute(() -> outbox.claimNextDue(Instant.now().plus(Duration.ofDays(1))));
 
-        assertThat(claimed).contains(new LegARequest(order.getId(), requestFor(order)));
+        assertThat(claimed).hasValueSatisfying(claim -> {
+            assertThat(claim.clientOrderId()).isEqualTo(order.getId());
+            assertThat(claim.request()).isEqualTo(requestFor(order));
+            assertThat(claim.attempt()).isEqualTo(2);
+        });
     }
 
     @Test
@@ -165,15 +169,53 @@ class LegARequestOutboxIntegrationTest extends SharedPostgresTestBase {
         MoneyMarketOrder order = storeOrderWithRequest();
 
         unitOfWork.run(() -> outbox.close(requestFor(order).routingId()));
-        Optional<LegARequest> claimed =
+        Optional<Claim> claimed =
                 unitOfWork.execute(() -> outbox.claimNextDue(Instant.now().plus(Duration.ofDays(365))));
 
         assertThat(claimed).isEmpty();
     }
 
+    @Test
+    void aReleasedClaim_keepsItsTurnAsTheLongestDue_andItsAttemptCount() {
+        MoneyMarketOrder first = storeOrderWithRequest();
+        MoneyMarketOrder second = storeOrderWithRequest();
+        Instant due = Instant.now().plus(Duration.ofDays(1));
+        Claim claimed = unitOfWork.execute(() -> outbox.claimNextDue(due)).orElseThrow();
+        assertThat(claimed.clientOrderId()).isEqualTo(first.getId());
+
+        unitOfWork.run(() -> outbox.release(claimed));
+
+        assertThat(unitOfWork.execute(() -> outbox.claimNextDue(due))).contains(claimed);
+        assertThat(unitOfWork.execute(() -> outbox.claimNextDue(due)))
+                .map(Claim::clientOrderId)
+                .contains(second.getId());
+    }
+
+    @Test
+    void releasingAClaimThatWasClaimedAgain_changesNothing() {
+        storeOrderWithRequest();
+        Instant due = Instant.now().plus(Duration.ofDays(1));
+        Claim stale = unitOfWork.execute(() -> outbox.claimNextDue(due)).orElseThrow();
+        Claim latest = unitOfWork.execute(() -> outbox.claimNextDue(due.plus(Duration.ofDays(1)))).orElseThrow();
+
+        unitOfWork.run(() -> outbox.release(stale));
+
+        assertThat(unitOfWork.execute(() -> outbox.claimNextDue(due))).isEmpty();
+        assertThat(latest.attempt()).isEqualTo(stale.attempt() + 1);
+    }
+
+    @Test
+    void release_withoutATransaction_fails() {
+        storeOrderWithRequest();
+        Claim claimed = unitOfWork.execute(() -> outbox.claimNextDue(Instant.now().plus(Duration.ofDays(1))))
+                .orElseThrow();
+
+        assertThatThrownBy(() -> outbox.release(claimed)).isInstanceOf(IllegalTransactionStateException.class);
+    }
+
     /** A claim by another instance, which must not wait for the claim that is still open. */
-    private Optional<LegARequest> claimWithoutWaiting(ExecutorService instances, Instant due) throws Exception {
-        Future<Optional<LegARequest>> claim =
+    private Optional<Claim> claimWithoutWaiting(ExecutorService instances, Instant due) throws Exception {
+        Future<Optional<Claim>> claim =
                 instances.submit(() -> unitOfWork.execute(() -> outbox.claimNextDue(due)));
         assertThat(claim).as("a claim while another is open").succeedsWithin(Duration.ofSeconds(5));
         return claim.get();

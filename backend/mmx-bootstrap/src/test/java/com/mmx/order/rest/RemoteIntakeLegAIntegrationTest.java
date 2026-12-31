@@ -214,7 +214,12 @@ class RemoteIntakeLegAIntegrationTest extends SharedPostgresTestBase {
 
             JsonNode order = read(orderId(reference));
             assertThat(order.path("status").asText()).isEqualTo("RECEIVED");
-            assertThat(order.path("awaitingHubSince").asText()).isNotBlank();
+            assertThat(order.path("awaitingHubSince").asText())
+                    .isNotBlank()
+                    .isEqualTo(order.path("createdAt").asText());
+            JsonNode listed = listedOnTheClientView(orderId(reference));
+            assertThat(listed.path("status").asText()).isEqualTo("RECEIVED");
+            assertThat(listed.path("awaitingHubSince").asText()).isEqualTo(listed.path("createdAt").asText());
         } finally {
             hold.release();
         }
@@ -277,6 +282,43 @@ class RemoteIntakeLegAIntegrationTest extends SharedPostgresTestBase {
         assertThat(sent).hasSize(2);
         assertThat(sent.get(1)).isEqualTo(sent.get(0));
         assertThat(audited(orderId(reference), "ORDER_ROUTED")).isEqualTo(1);
+    }
+
+    @Test
+    void aResend_repeatsTheOriginalTerms_afterTheCounterpartyAccountChanged() throws Exception {
+        String institutionCode = "CGD-LEGA-02";
+        institutionRepository.save(Institution.onboardFromGrant(
+                institutionCode, "Moving Bank", new HubInstitutionLink(LOC, "SGX-02"), CGD,
+                CounterpartyAccounts.of("CGD-ACC-BEFORE", "CGD-ACC-OC")));
+        clientEnablementRepository.save(CGD, new ClientEnablement(institutionCode, "EUR", Set.of(Tenor._3M), Set.of()));
+        String reference = newReference();
+        HUB.script(reference, Answer.DROP, Answer.ACCEPT);
+        assertThat(field(submit(reference, PORTFOLIO, institutionCode), "status")).isEqualTo("RECEIVED");
+
+        Institution institution = institutionRepository.findByInstitutionCode(institutionCode).orElseThrow();
+        institution.changeAccounts(CounterpartyAccounts.of("CGD-ACC-AFTER", "CGD-ACC-OC"));
+        institutionRepository.save(institution);
+        resendUntil(() -> assertThat(storedStatus(reference)).isEqualTo("ROUTED"));
+
+        List<String> sent = HUB.legABodies(reference);
+        assertThat(sent).hasSize(2);
+        assertThat(sent.get(1)).contains("CGD-ACC-BEFORE").isEqualTo(sent.get(0));
+    }
+
+    @Test
+    void anUnansweredResend_doesNotRestartTheWait() throws Exception {
+        String reference = newReference();
+        HUB.script(reference, Answer.DROP, Answer.DROP, Answer.ACCEPT);
+        assertThat(field(submit(reference), "status")).isEqualTo("RECEIVED");
+        String waitingSince = read(orderId(reference)).path("awaitingHubSince").asText();
+        assertThat(waitingSince).isNotBlank();
+
+        resendUntil(() -> assertThat(HUB.legABodies(reference)).hasSize(2));
+
+        JsonNode order = read(orderId(reference));
+        assertThat(order.path("status").asText()).isEqualTo("RECEIVED");
+        assertThat(order.path("awaitingHubSince").asText()).isEqualTo(waitingSince);
+        resendUntil(() -> assertThat(storedStatus(reference)).isEqualTo("ROUTED"));
     }
 
     @Test
@@ -403,6 +445,24 @@ class RemoteIntakeLegAIntegrationTest extends SharedPostgresTestBase {
                 eventType);
     }
 
+    private HttpResponse<String> submit(String reference, String portfolio, String institutionCode)
+            throws Exception {
+        return submitAsync(reference, portfolio, institutionCode).get(20, TimeUnit.SECONDS);
+    }
+
+    private JsonNode listedOnTheClientView(UUID orderId) throws Exception {
+        HttpResponse<String> response = httpClient.send(
+                request("/api/v1/orders/client?orderType=TERM&size=100").GET().build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        for (JsonNode listed : json.readTree(response.body()).path("content")) {
+            if (orderId.toString().equals(listed.path("orderId").asText())) {
+                return listed;
+            }
+        }
+        throw new AssertionError("order " + orderId + " not listed: " + response.body());
+    }
+
     private HttpResponse<String> submit(String reference) throws Exception {
         return submitAsync(reference).get(20, TimeUnit.SECONDS);
     }
@@ -412,6 +472,11 @@ class RemoteIntakeLegAIntegrationTest extends SharedPostgresTestBase {
     }
 
     private CompletableFuture<HttpResponse<String>> submitAsync(String reference, String portfolio) {
+        return submitAsync(reference, portfolio, INSTITUTION);
+    }
+
+    private CompletableFuture<HttpResponse<String>> submitAsync(
+            String reference, String portfolio, String institutionCode) {
         String body = """
                 {
                   "externalOrderReference": "%s",
@@ -426,7 +491,7 @@ class RemoteIntakeLegAIntegrationTest extends SharedPostgresTestBase {
                   "institutionCode": "%s"
                 }
                 """
-                .formatted(reference, portfolio, LocalDate.now().plusDays(10), INSTITUTION);
+                .formatted(reference, portfolio, LocalDate.now().plusDays(10), institutionCode);
         return httpClient.sendAsync(
                 request("/api/v1/orders").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

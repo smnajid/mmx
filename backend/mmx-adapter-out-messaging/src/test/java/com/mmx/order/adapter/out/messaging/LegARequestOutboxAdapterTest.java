@@ -6,7 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.mmx.order.adapter.out.messaging.entity.LegARequestOutboxEntity;
 import com.mmx.order.adapter.out.messaging.repository.SpringDataLegARequestOutboxRepository;
-import com.mmx.order.application.port.out.LegARequestOutbox.LegARequest;
+import com.mmx.order.application.port.out.LegARequestOutbox.Claim;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.ExternalOrderReference;
@@ -76,6 +76,8 @@ class LegARequestOutboxAdapterTest {
         lenient().when(repository.saveAndFlush(any())).thenAnswer(call -> store(call.getArgument(0)));
         lenient().when(repository.findById(any()))
                 .thenAnswer(call -> Optional.ofNullable(table.get(call.<UUID>getArgument(0))));
+        lenient().when(repository.lockByRoutingId(any()))
+                .thenAnswer(call -> Optional.ofNullable(table.get(call.<UUID>getArgument(0))));
         lenient().when(repository.lockNextDue(any())).thenAnswer(call -> table.values().stream()
                 .filter(row -> row.getStatus().equals("PENDING")
                         && !row.getNextAttemptAt().isAfter(call.getArgument(0)))
@@ -98,7 +100,7 @@ class LegARequestOutboxAdapterTest {
         adapter.schedule(clientOrderId, request, NOW);
 
         assertThat(adapter.claimNextDue(NOW.plus(INITIAL)))
-                .contains(new LegARequest(clientOrderId, request));
+                .contains(new Claim(clientOrderId, request, 2, NOW.plus(INITIAL)));
     }
 
     @Test
@@ -109,7 +111,7 @@ class LegARequestOutboxAdapterTest {
         adapter.schedule(clientOrderId, request, NOW);
 
         assertThat(adapter.claimNextDue(NOW.plus(INITIAL)))
-                .contains(new LegARequest(clientOrderId, request));
+                .contains(new Claim(clientOrderId, request, 2, NOW.plus(INITIAL)));
     }
 
     @Test
@@ -149,6 +151,42 @@ class LegARequestOutboxAdapterTest {
     }
 
     @Test
+    void a_released_claim_gets_back_its_due_time_and_attempt_count() {
+        RemoteRoutingRequest request = fullRequest();
+        adapter.schedule(UUID.randomUUID(), request, NOW);
+        Claim claim = adapter.claimNextDue(NOW.plusSeconds(20)).orElseThrow();
+
+        adapter.release(claim);
+
+        LegARequestOutboxEntity row = table.get(request.routingId().value());
+        assertThat(row.getStatus()).isEqualTo("PENDING");
+        assertThat(row.getAttempts()).isEqualTo(1);
+        assertThat(row.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(15));
+        assertThat(adapter.claimNextDue(NOW.plusSeconds(20))).contains(claim);
+    }
+
+    @Test
+    void releasing_a_claim_that_was_claimed_again_or_closed_changes_nothing() {
+        RemoteRoutingRequest request = fullRequest();
+        adapter.schedule(UUID.randomUUID(), request, NOW);
+        Claim first = adapter.claimNextDue(NOW.plusSeconds(15)).orElseThrow();
+        adapter.claimNextDue(NOW.plusSeconds(45)).orElseThrow();
+        LegARequestOutboxEntity row = table.get(request.routingId().value());
+
+        adapter.release(first);
+
+        assertThat(row.getAttempts()).isEqualTo(3);
+        assertThat(row.getNextAttemptAt()).isEqualTo(NOW.plusSeconds(105));
+
+        Claim latest = adapter.claimNextDue(NOW.plusSeconds(105)).orElseThrow();
+        adapter.close(request.routingId());
+        adapter.release(latest);
+
+        assertThat(row.getStatus()).isEqualTo("CLOSED");
+        assertThat(row.getAttempts()).isEqualTo(4);
+    }
+
+    @Test
     void a_closed_request_is_never_due_again_and_closing_it_again_changes_nothing() {
         RemoteRoutingRequest request = fullRequest();
         adapter.schedule(UUID.randomUUID(), request, NOW);
@@ -181,7 +219,7 @@ class LegARequestOutboxAdapterTest {
 
     @Test
     void every_port_method_requires_an_existing_transaction() {
-        List<String> portMethods = List.of("schedule", "claimNextDue", "close");
+        List<String> portMethods = List.of("schedule", "claimNextDue", "release", "close");
 
         assertThat(portMethods).allSatisfy(name -> {
             Transactional tx = Arrays.stream(LegARequestOutboxAdapter.class.getDeclaredMethods())
@@ -211,7 +249,8 @@ class LegARequestOutboxAdapterTest {
         adapter.schedule(clientOrderId, next, NOW);
         Instant claimedAt = NOW.plus(INITIAL);
 
-        assertThat(adapter.claimNextDue(claimedAt)).contains(new LegARequest(clientOrderId, next));
+        assertThat(adapter.claimNextDue(claimedAt))
+                .contains(new Claim(clientOrderId, next, 2, NOW.plus(INITIAL)));
 
         LegARequestOutboxEntity unreadable = table.get(unreadableId);
         assertThat(unreadable.getStatus()).isEqualTo("PENDING");

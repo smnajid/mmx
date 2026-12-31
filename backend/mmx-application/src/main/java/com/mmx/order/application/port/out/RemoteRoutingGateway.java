@@ -8,9 +8,9 @@ package com.mmx.order.application.port.out;
  * <p>Spec: {@code order-routing} — cross-org routing transport backbone. The caller observes only:
  * <ul>
  *   <li>a confirmed accept/reject ({@link RemoteRoutingResponse}) — flips the client-side order; or
- *   <li>an exception ({@link RemoteRoutingTransientFailureException} or
- *       {@link RemoteRoutingCircuitOpenException}) — silence is never terminal, the order stays
- *       {@code Received}.
+ *   <li>an exception — silence is never terminal, the order stays {@code Received}:
+ *       {@link RemoteRoutingTransientFailureException} when the request was sent and got no answer,
+ *       {@link RemoteRoutingCircuitOpenException} when it was not sent.
  * </ul>
  *
  * <p>Adapter placement: REST client adapter in {@code mmx-adapter-out-integration}; selected when

@@ -39,7 +39,7 @@ public final class InMemoryLegARequestOutbox implements LegARequestOutbox {
     }
 
     @Override
-    public Optional<LegARequest> claimNextDue(Instant now) {
+    public Optional<Claim> claimNextDue(Instant now) {
         requireUnitOfWork();
         return rows.values().stream()
                 .filter(r -> r.open() && !r.nextAttemptAt().isAfter(now))
@@ -48,8 +48,20 @@ public final class InMemoryLegARequestOutbox implements LegARequestOutbox {
                     rows.put(
                             r.request().routingId(),
                             new Row(r.clientOrderId(), r.request(), true, r.attempts() + 1, now.plus(CLAIM_BACKOFF)));
-                    return new LegARequest(r.clientOrderId(), r.request());
+                    return new Claim(r.clientOrderId(), r.request(), r.attempts() + 1, r.nextAttemptAt());
                 });
+    }
+
+    @Override
+    public void release(Claim claim) {
+        requireUnitOfWork();
+        RoutingId routingId = claim.request().routingId();
+        Row row = rows.get(routingId);
+        if (row != null && row.open() && row.attempts() == claim.attempt()) {
+            rows.put(
+                    routingId,
+                    new Row(row.clientOrderId(), row.request(), true, claim.attempt() - 1, claim.dueAt()));
+        }
     }
 
     @Override

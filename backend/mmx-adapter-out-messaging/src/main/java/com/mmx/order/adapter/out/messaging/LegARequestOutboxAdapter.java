@@ -62,16 +62,20 @@ public class LegARequestOutboxAdapter implements LegARequestOutbox {
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<LegARequest> claimNextDue(Instant now) {
+    public Optional<Claim> claimNextDue(Instant now) {
         Optional<LegARequestOutboxEntity> due;
         while ((due = repository.lockNextDue(now)).isPresent()) {
             LegARequestOutboxEntity row = due.get();
+            Instant dueAt = row.getNextAttemptAt();
             row.recordAttempt(now, now.plus(backoff(row.getAttempts() + 1)));
             // Flushed now: the next lockNextDue of this transaction must see the new due time.
             repository.saveAndFlush(row);
             try {
-                return Optional.of(
-                        new LegARequest(row.getClientOrderId(), LegARequestPayloadMapper.read(row.getPayload())));
+                return Optional.of(new Claim(
+                        row.getClientOrderId(),
+                        LegARequestPayloadMapper.read(row.getPayload()),
+                        row.getAttempts(),
+                        dueAt));
             } catch (JsonProcessingException | RuntimeException ex) {
                 // The exception itself is not logged: its message can quote the payload.
                 log.error(
@@ -82,6 +86,15 @@ public class LegARequestOutboxAdapter implements LegARequestOutbox {
             }
         }
         return Optional.empty();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void release(Claim claim) {
+        repository.lockByRoutingId(claim.request().routingId().value()).ifPresent(row -> {
+            row.handBack(claim.attempt(), claim.dueAt());
+            repository.save(row);
+        });
     }
 
     @Override

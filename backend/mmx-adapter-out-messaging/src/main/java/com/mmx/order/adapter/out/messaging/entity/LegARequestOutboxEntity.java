@@ -71,6 +71,17 @@ public class LegARequestOutboxEntity {
         this.nextAttemptAt = nextAttemptAt;
     }
 
+    /**
+     * Takes back the claim that counted {@code attempt}, leaving the request due at {@code dueAt} again. Nothing
+     * changes when the request is closed or was claimed again since.
+     */
+    public void handBack(int attempt, Instant dueAt) {
+        if (PENDING.equals(status) && attempts == attempt) {
+            this.attempts--;
+            this.nextAttemptAt = dueAt;
+        }
+    }
+
     public void close() {
         this.status = CLOSED;
     }

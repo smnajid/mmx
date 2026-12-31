@@ -3,6 +3,8 @@ package com.mmx.order.application.service;
 import com.mmx.order.application.command.ReceiveOrderCommand;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitOpenException;
+import com.mmx.order.application.port.out.RemoteRoutingCircuitPolicy;
+import com.mmx.order.application.port.out.RemoteRoutingGateway;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
 import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
@@ -37,6 +39,8 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -56,6 +60,8 @@ class ResendLegAServiceTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 5, 1);
     private static final LegalEntityCode CGD = new LegalEntityCode("CGD");
     private static final LegalEntityCode LOC = new LegalEntityCode("LOC");
+
+    private static final Duration RECOVERY = Duration.ofSeconds(30);
 
     private final MovableClock clock = new MovableClock(Instant.parse("2026-05-01T12:00:00Z"));
     private final InMemoryUnitOfWork unitOfWork = new InMemoryUnitOfWork();
@@ -186,7 +192,61 @@ class ResendLegAServiceTest {
 
         assertThat(gateway.requests()).hasSize(3);
         assertThat(outbox.rows().values()).extracting(InMemoryLegARequestOutbox.Row::attempts)
-                .containsExactlyInAnyOrder(2, 1);
+                .containsExactly(1, 1);
+    }
+
+    /** Shipped settings: the fake outbox backs off 60s, the circuit opens at 5 and recovers after 30s. */
+    @Test
+    void anOrderThatKeepsGettingNoAnswer_doesNotStarveAnotherThroughTheCircuit() {
+        UUID unanswerable = submitToASilentHub("CGD-PM-1");
+        UUID waiting = submitToASilentHub("CGD-PM-2");
+        List<Instant> openings = new ArrayList<>();
+        ResendLegAService relay = relayThroughTheCircuit(openings);
+        for (int second = 0; openings.isEmpty(); second++) {
+            assertThat(second).as("seconds of outage before the circuit opens").isLessThan(600);
+            tickAfterASecond(relay);
+        }
+        gateway.behaveAs(sent -> {
+            if (sent.originatingExternalOrderReference().value().equals("CGD-PM-1")) {
+                throw new RemoteRoutingTransientFailureException("HTTP 500");
+            }
+            return new RemoteRoutingResponse.Accept(clock.now());
+        });
+
+        // One recovery period and one maximum backoff are more than enough.
+        for (int second = 0; second < 90; second++) {
+            tickAfterASecond(relay);
+        }
+
+        assertThat(order(waiting).getStatus()).isEqualTo(OrderStatus.ROUTED);
+        assertThat(order(unanswerable).getStatus()).isEqualTo(OrderStatus.RECEIVED);
+    }
+
+    @Test
+    void aRequestTheCircuitRefusesKeepsItsDueTimeAndAttemptCount() {
+        submitToASilentHub("CGD-PM-1");
+        RoutingId routingId = gateway.requests().getFirst().routingId();
+        timeForTheNextAttempt();
+        InMemoryLegARequestOutbox.Row before = outbox.row(routingId);
+        gateway.fail(new RemoteRoutingCircuitOpenException("circuit open"));
+
+        subject.resendDue(20);
+
+        assertThat(outbox.row(routingId)).isEqualTo(before);
+    }
+
+    @Test
+    void theRequestThatTripsTheCircuitWasSent_soItKeepsItsBackoff() {
+        submitToASilentHub("CGD-PM-1");
+        RoutingId routingId = gateway.requests().getFirst().routingId();
+        timeForTheNextAttempt();
+        ResilientRemoteRoutingGateway circuit = new ResilientRemoteRoutingGateway(
+                gateway, clock, (request, failures, openedAt) -> {}, new RemoteRoutingCircuitPolicy(1, RECOVERY));
+        relay(circuit).resendDue(20);
+
+        assertThat(gateway.requests()).hasSize(2);
+        assertThat(outbox.row(routingId).attempts()).isEqualTo(2);
+        assertThat(outbox.row(routingId).nextAttemptAt()).isEqualTo(clock.now().plus(Duration.ofMinutes(1)));
     }
 
     @Test
@@ -276,6 +336,24 @@ class ResendLegAServiceTest {
                                 "HVL-01"),
                         client)
                 .orderId();
+    }
+
+    private ResendLegAService relayThroughTheCircuit(List<Instant> openings) {
+        return relay(new ResilientRemoteRoutingGateway(
+                gateway,
+                clock,
+                (request, consecutiveFailures, openedAt) -> openings.add(openedAt),
+                new RemoteRoutingCircuitPolicy(5, RECOVERY)));
+    }
+
+    private ResendLegAService relay(RemoteRoutingGateway circuit) {
+        LegAHandshake throughTheCircuit = new LegAHandshake(circuit, orders, outbox, unitOfWork, audit, clock);
+        return new ResendLegAService(outbox, orders, throughTheCircuit, unitOfWork, clock);
+    }
+
+    private void tickAfterASecond(ResendLegAService relay) {
+        clock.advance(Duration.ofSeconds(1));
+        relay.resendDue(20);
     }
 
     private void accept() {

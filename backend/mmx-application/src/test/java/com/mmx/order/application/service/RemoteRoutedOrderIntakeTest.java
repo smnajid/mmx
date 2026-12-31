@@ -186,8 +186,12 @@ class RemoteRoutedOrderIntakeTest {
             }
 
             @Override
-            public Optional<LegARequest> claimNextDue(Instant now) {
+            public Optional<Claim> claimNextDue(Instant now) {
                 return Optional.empty();
+            }
+
+            @Override
+            public void release(Claim claim) {
             }
 
             @Override

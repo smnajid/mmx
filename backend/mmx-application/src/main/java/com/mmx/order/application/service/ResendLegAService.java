@@ -3,7 +3,7 @@ package com.mmx.order.application.service;
 import com.mmx.order.application.port.in.ResendLegAUseCase;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.LegARequestOutbox;
-import com.mmx.order.application.port.out.LegARequestOutbox.LegARequest;
+import com.mmx.order.application.port.out.LegARequestOutbox.Claim;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.UnitOfWork;
 import com.mmx.order.domain.exception.OrderNotFoundException;
@@ -16,7 +16,9 @@ import java.util.Optional;
  * Takes one due request at a time: the claim is committed in its own unit of work, then the request is sent
  * through {@link LegAHandshake}. Attempts, age and the awaiting-hub threshold never end resending; only an
  * answer, or an order that has left {@code RECEIVED}, does. An unanswered request has already been
- * rescheduled by its claim, so it does not hold up the next one.
+ * rescheduled by its claim, so it does not hold up the next one. A claim the circuit did not let out is handed
+ * back and ends the batch: that request keeps its turn and is the next one tried, so a request that keeps going
+ * unanswered cannot take every probe.
  *
  * <p>Spec: {@code order-routing} — silence is never terminal for a remote client-side order.
  */
@@ -44,7 +46,7 @@ public final class ResendLegAService implements ResendLegAUseCase {
     @Override
     public void resendDue(int maxRequests) {
         for (int handled = 0; handled < maxRequests; handled++) {
-            Optional<LegARequest> due = unitOfWork.execute(() -> legARequestOutbox.claimNextDue(clock.now()));
+            Optional<Claim> due = unitOfWork.execute(() -> legARequestOutbox.claimNextDue(clock.now()));
             if (due.isEmpty() || sendingIsSuspended(due.get())) {
                 return;
             }
@@ -52,7 +54,7 @@ public final class ResendLegAService implements ResendLegAUseCase {
     }
 
     /** Leg B may have closed the wait since the request was stored; then nothing is sent. */
-    private boolean sendingIsSuspended(LegARequest claimed) {
+    private boolean sendingIsSuspended(Claim claimed) {
         OrderStatus status = orderRepository
                 .findById(claimed.clientOrderId())
                 .orElseThrow(() -> new OrderNotFoundException(claimed.clientOrderId()))
@@ -61,7 +63,11 @@ public final class ResendLegAService implements ResendLegAUseCase {
             unitOfWork.run(() -> legARequestOutbox.close(claimed.request().routingId()));
             return false;
         }
-        return legAHandshake.attempt(claimed.clientOrderId(), claimed.request())
-                == LegAHandshake.Outcome.CIRCUIT_OPEN;
+        boolean notSent = legAHandshake.attempt(claimed.clientOrderId(), claimed.request())
+                == LegAHandshake.Outcome.NOT_SENT;
+        if (notSent) {
+            unitOfWork.run(() -> legARequestOutbox.release(claimed));
+        }
+        return notSent;
     }
 }

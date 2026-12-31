@@ -122,7 +122,7 @@ class LegAHandshakeTest {
 
         LegAHandshake.Outcome outcome = subject.attempt(order.getId(), request);
 
-        assertThat(outcome).isEqualTo(LegAHandshake.Outcome.CIRCUIT_OPEN);
+        assertThat(outcome).isEqualTo(LegAHandshake.Outcome.NOT_SENT);
         assertUntouchedAndOpen();
     }
 

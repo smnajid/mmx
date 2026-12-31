@@ -6,7 +6,7 @@ See `proposal.md` for the four problems. The code facts that shape the approach:
 
 - `TransactionalIntakeUseCase` (`mmx-bootstrap`) puts one `@Transactional` around the whole intake. For a remote TradingClient, two HTTP calls run inside it: account resolution (up to 5 s) and Leg A (up to about 31 s).
 - `ResilientRemoteRoutingGateway` retries inside the call (three attempts) and holds the circuit breaker. Its state fields are shared by request threads without synchronisation.
-- `RemoteRoutingGatewayRestAdapter` maps `200` to accept, `422` to reject, and everything else to "transient failure", including `400`, `401` and `403`. Its request timeout is 10 s.
+- `RemoteRoutingGatewayRestAdapter` maps `200` to accept, `422` to reject, and everything else to "transient failure", including `400`, `401` and `403`. Its request timeout is 10 s, but `HttpRequest.timeout` stops counting at the response headers, so a stalled body has no limit.
 - The hub looks up `(originatingLegalEntityCode, routingId)` before it validates anything, so a repeated request returns the same accept whatever the hub-side order's status.
 - There is **no optimistic locking**. `JpaOrderRepository.save` writes the full row and the last writer wins. The domain alone does not protect against a late answer either: `ROUTED → REJECTED` is a legal transition, so a late `422` would be applied to a `ROUTED` order.
 - `spring.jpa.open-in-view` is not set, so Spring Boot's default (`true`) applies.
@@ -42,14 +42,15 @@ POST /orders ─▶ IntakeService ─ duplicate? ─▶ 200, existing order
                └──────┘
                     ▲
  LegAResendRelay ─▶ ResendLegAUseCase ─ claim next due request (own short tx)
+                                      └ not sent, circuit open: release the claim (own short tx), end the batch
 ```
 
 | Piece | Module | Role |
 |---|---|---|
 | `UnitOfWork` (`port/out`) | `mmx-application`; `TransactionTemplate` implementation in `mmx-bootstrap` | Runs a block in one transaction |
-| `LegARequestOutbox` (`port/out`) | `mmx-application`; adapter in `mmx-adapter-out-messaging` | `schedule`, `claimNextDue`, `close` |
-| `LegAHandshake` (service) | `mmx-application` | Sends one request and applies its answer |
-| `ResendLegAUseCase` (`port/in`) and its service | `mmx-application` | Resends due requests |
+| `LegARequestOutbox` (`port/out`) | `mmx-application`; adapter in `mmx-adapter-out-messaging` | `schedule`, `claimNextDue`, `release`, `close` |
+| `LegAHandshake` (service) | `mmx-application` | Sends one request and applies its answer; reports `ANSWERED`, `UNANSWERED` or `NOT_SENT` |
+| `ResendLegAUseCase` (`port/in`) and its service | `mmx-application` | Resends due requests; releases a claim that was not sent |
 | `LegAResendRelay` | `mmx-adapter-out-messaging` | `@Scheduled` tick that calls the use case |
 | `findByIdForUpdate`, `saveNewClientOrder` on `OrderRepository` | port in `mmx-application`; `mmx-adapter-out-persistence` | Locked read; insert that reports a duplicate |
 
@@ -95,10 +96,12 @@ with an index on `(status, next_attempt_at)`.
 
 ### 4. The relay claims a request before sending it
 
-`claimNextDue` runs in its own short transaction. It takes one due row with `FOR UPDATE SKIP LOCKED`, increments `attempts`, moves `next_attempt_at` forward and commits. Only then is the request sent.
+`claimNextDue` runs in its own short transaction. It takes the row that has been due the longest with `FOR UPDATE SKIP LOCKED`, increments `attempts`, moves `next_attempt_at` forward and commits. It returns a `Claim`: order id, request, attempt number and previous due time. Only then is the request sent.
 
-- Backoff is `min(initial × 2^(attempts − 1), max)`, with 15 s initial and 60 s maximum. The initial value is above the 10 s request timeout, so the relay does not normally repeat a request that is still running. Correctness does not depend on that; it only avoids useless calls.
+- Backoff is `min(initial × 2^(attempts − 1), max)`, with 15 s initial and 60 s maximum. The initial value is above the 10 s limit on one exchange (decision 8), so the relay does not normally repeat a request that is still running. Correctness does not depend on that; it only avoids useless calls.
 - The relay polls every second and handles at most 20 requests per tick. Orders are independent, so a waiting request never blocks another. This differs from the Leg B relay, which must keep order.
+- **Nothing sent, because the circuit is open (`NOT_SENT`):** the relay calls `release(claim)` in its own short transaction and ends the batch. The request gets back its due time and attempt count, unless it was closed or claimed again since. So the longest-due request is the relay's next probe. Without this, an order that keeps failing with something other than `400` could take every probe and starve the others.
+- While the circuit is open, the relay therefore claims and hands back one due row about every second. `last_attempt_at` is not restored, so it then shows the time of the claim, not of a request.
 - **Several instances:** `SKIP LOCKED` gives a due request to one instance. If two requests for one order still overlap, the hub answers both with the same accept, and decision 6 applies the answer once.
 - A payload that cannot be read is logged at ERROR with its routing id, never its content. It has already been rescheduled, so it does not block other rows.
 
@@ -146,8 +149,9 @@ This narrows decision 3 of `.scratch/architecture-deepening/01-unified-intake-ar
 The in-call loop, `Sleeper`, `ThreadSleeper` and the settings `max-attempts` and `initial-backoff-ms` are removed. `ResilientRemoteRoutingGateway` keeps the circuit breaker and the operational signal. `RemoteRoutingRetryPolicy` becomes `RemoteRoutingCircuitPolicy(failureThreshold, recoveryDuration)`, and `mmx.cross-org.retry.*` becomes `mmx.cross-org.circuit.*`.
 
 - The breaker state becomes safe for concurrent use, because the relay now shares it with request threads. While half open, exactly one request is let through.
-- When the circuit is open, intake returns `RECEIVED` at once and the relay ends its batch. After recovery a request waits at most the maximum backoff.
+- When the circuit is open, nothing is sent: intake returns `RECEIVED` at once, and the relay releases its claim and ends its batch (decision 4). `RemoteRoutingCircuitOpenException` means only this. The request that trips the circuit or fails the probe was sent, so it throws its own transient failure and keeps its backoff. After recovery a request waits at most the maximum backoff.
 - `400` does not count toward opening the circuit. The hub is up, and the problem lies in one request. Without this rule, an order the hub can never parse would now reopen the circuit again and again and hold up every other order. `401` and `403` still count, because they affect every request from this deployment. All of them leave the order `RECEIVED` and log a warning.
+- One exchange ends within 10 s, response body included. The adapter uses `sendAsync` with a deadline and cancels the exchange at the limit or when its thread is interrupted. With `HttpRequest.timeout` alone, a stalled body could block the relay, or leave the breaker half-open for good. A timeout or lost connection logs one WARN with the routing id and the failure class, never the message.
 
 *Rejected: keep quick in-call retries as well.* There would be two owners of retry, and intake would again block for about 31 s.
 
@@ -180,7 +184,7 @@ Ticket 08 of `cross-org-order-routing` rules out a periodic domain sweep and dom
 
 ### 13. The awaiting-hub wait needs no code
 
-`awaitingHubSince` is the creation time and stays so through any number of resends. A `RECEIVED` order is now listed during the first request with a wait of seconds, and is marked overdue only after `PT5M`. Resending neither starts nor stops at that threshold. Only the comment in `application.yml` ("RECEIVED = leg A, a synchronous call") changes.
+`awaitingHubSince` is the creation time and stays so through any number of resends. A `RECEIVED` order is now listed during the first request with a wait of seconds, and is marked overdue only after `PT5M`. Resending neither starts nor stops at that threshold. Only comments that call Leg A "a synchronous call" change: in `application.yml`, `HubResponseThresholds` and `AwaitingHubProperties`.
 
 ### 14. Local pairs are left alone
 
@@ -191,17 +195,18 @@ Local routing makes no HTTP call and commits both records in one transaction, so
 | Behaviour | Test | Category |
 |---|---|---|
 | Save, then send, then apply; no HTTP inside a transaction; crash after the commit | `RemoteRoutedOrderIntakeTest`, `LegAHandshakeTest`, `ResendLegAServiceTest` (`mmx-application`, in-memory fakes) | `fast` |
-| Circuit breaker only, thread safety, `400` | `RemoteRoutingGatewayCircuitTest` (`mmx-application`), `RemoteRoutingGatewayRestAdapterTest` (`mmx-adapter-out-integration`) | `fast` |
-| Stored request round trip, backoff | `LegARequestOutboxAdapterTest` (`mmx-adapter-out-messaging`) | `fast` |
+| Circuit breaker only, thread safety, `400`, time limit including the body | `RemoteRoutingGatewayCircuitTest` (`mmx-application`), `RemoteRoutingGatewayRestAdapterTest` (`mmx-adapter-out-integration`) | `fast` |
+| Stored request round trip, backoff, release | `LegARequestOutboxAdapterTest` (`mmx-adapter-out-messaging`) | `fast` |
+| One failing order does not starve the others through the circuit | `ResendLegAServiceTest` (`mmx-application`) | `fast` |
 | Row lock, duplicate detection | `JpaOrderRepositoryClientOrderTest` (`mmx-adapter-out-persistence`) | `integration` |
-| Claim with `SKIP LOCKED` on PostgreSQL | `LegARequestOutboxIntegrationTest` (`mmx-bootstrap`) | `integration` |
+| Claim with `SKIP LOCKED` and release on PostgreSQL | `LegARequestOutboxIntegrationTest` (`mmx-bootstrap`) | `integration` |
 | Whole flow against a programmable stub hub | `RemoteIntakeLegAIntegrationTest` (`mmx-bootstrap`, client role) | `integration` |
 
 The crash scenario is proven at two levels: a gateway fake that throws an `Error` after the commit, and an integration test that commits the order and its request without sending. Killing a real process belongs to the running-stack proof.
 
 ## Risks / Trade-offs
 
-- **[A refused retry followed by an accepted older request becomes somewhat more likely]** The hub remembers nothing about a refusal. If an old request is still queued at the hub when a later one is refused, and the grant or institution changes in between, the old one can be accepted afterwards. Today there are at most three requests in about 31 s; now there can be many over a long outage. The client-side order is then `REJECTED` with a live hub-side order. Leg B `ACCEPTED` on a `REJECTED` order is silently ignored, so the first visible sign is a dead-lettered `EXECUTED`. → Resends wait longer than the request timeout, so requests rarely overlap, and a refusal ends resending. The real fix is a hub that remembers refusals; recommended as the next change.
+- **[A refused retry followed by an accepted older request becomes somewhat more likely]** The hub remembers nothing about a refusal. If an old request is still queued at the hub when a later one is refused, and the grant or institution changes in between, the old one can be accepted afterwards. Today there are at most three requests in about 31 s; now there can be many over a long outage. The client-side order is then `REJECTED` with a live hub-side order. Leg B `ACCEPTED` on a `REJECTED` order is silently ignored, so the first visible sign is a dead-lettered `EXECUTED`. → Resends wait longer than the 10 s limit on one exchange, so requests rarely overlap, and a refusal ends resending. The real fix is a hub that remembers refusals; recommended as the next change.
 - **[A resend can reach the hub with a stale value date]** The hub does not check it, and the desk's default `NEAR_TERM` view hides a past value date. → The client order view shows the order as overdue. Proposal, open question 2.
 - **[Intake answers `RECEIVED` more often]** → Documented in contract 002. Proposal, open question 1.
 - **[Turning off `open-in-view` affects every endpoint]** → One lazy association exists. The full suite covers the rest, and the setting can be reverted on its own.
