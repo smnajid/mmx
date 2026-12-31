@@ -3,11 +3,15 @@ package com.mmx.order.e2e;
 import com.mmx.order.MmxApplication;
 import com.mmx.order.application.command.ReceiveOrderCommand;
 import com.mmx.order.application.port.in.IntakeUseCase;
+import com.mmx.order.application.port.out.AuditLogger;
 import com.mmx.order.application.port.out.ClientEnablementRepository;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.InstitutionRepository;
+import com.mmx.order.application.port.out.LegARequestOutbox;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
+import com.mmx.order.application.port.out.UnitOfWork;
+import com.mmx.order.application.service.LegAHandshake;
 import com.mmx.order.application.service.RemoteRoutedOrderIntake;
 import com.mmx.order.domain.model.ClientEnablement;
 import com.mmx.order.domain.model.CounterpartyAccounts;
@@ -123,18 +127,18 @@ class RoutingOutcomeDeadLetterE2ETest {
                 "mmx.oncall.outbox.relay-enabled=false",
                 "mmx.institution.outbox.relay-enabled=false",
                 "mmx.routing-outcome.outbox.relay-enabled=false",
+                // The silent-leg-A case below leaves a pending request; nothing may resend it.
+                "mmx.leg-a.outbox.relay-enabled=false",
                 "mmx.organisation.code=CGEG",
                 "mmx.backoffice.kafka.topic=mmx.order.executed.E2E-DLQ" + RUN,
                 "mmx.cross-org.role=client",
                 "mmx.cross-org.own-legal-entity-codes=" + OWN_LE,
-                // Leg A is not exercised; the client beans still need endpoints and a retry policy to exist.
+                // Leg A is not exercised; the client beans still need endpoints and a circuit policy to exist.
                 "mmx.cross-org.remote-routing-gateway.base-url=http://localhost:1",
                 "mmx.cross-org.remote-routing-gateway.credential-key=unused",
                 "mmx.cross-org.external-identity.base-url=http://localhost:1",
-                "mmx.cross-org.retry.max-attempts=1",
-                "mmx.cross-org.retry.initial-backoff-ms=100",
-                "mmx.cross-org.retry.failure-threshold=5",
-                "mmx.cross-org.retry.recovery-duration-ms=30000",
+                "mmx.cross-org.circuit.failure-threshold=5",
+                "mmx.cross-org.circuit.recovery-duration-ms=30000",
                 // Leg B under test.
                 "mmx.cross-org.outcome-topic=" + OUTCOME_TOPIC,
                 "mmx.cross-org.dead-letter-topic=" + DEAD_LETTER_TOPIC,
@@ -264,12 +268,18 @@ class RoutingOutcomeDeadLetterE2ETest {
                 CounterpartyAccounts.of("CGD-E2E-T", "CGD-E2E-OC")));
         enablements.save(client, new ClientEnablement(onboarded.getInstitutionCode(), "EUR", Set.of(Tenor._3M), Set.of()));
 
-        RemoteRoutedOrderIntake intake = new RemoteRoutedOrderIntake(
-                (clientLe, clientPortfolio, hubLe) -> Optional.of(new PortfolioNumber("LOC-E2E-001")),
+        Clock clock = cgeg.getBean(Clock.class);
+        UnitOfWork unitOfWork = cgeg.getBean(UnitOfWork.class);
+        LegARequestOutbox outbox = cgeg.getBean(LegARequestOutbox.class);
+        AuditLogger auditLogger = cgeg.getBean(AuditLogger.class);
+        LegAHandshake silentLegA = new LegAHandshake(
                 request -> {
                     throw new RemoteRoutingTransientFailureException("leg A silent");
                 },
-                institutions, enablements, orders, cgeg.getBean(Clock.class));
+                orders, outbox, unitOfWork, auditLogger, clock);
+        RemoteRoutedOrderIntake intake = new RemoteRoutedOrderIntake(
+                (clientLe, clientPortfolio, hubLe) -> Optional.of(new PortfolioNumber("LOC-E2E-001")),
+                institutions, enablements, orders, outbox, silentLegA, unitOfWork, auditLogger, clock);
 
         IntakeUseCase.Result result = intake.completeIntake(
                 new ReceiveOrderCommand(

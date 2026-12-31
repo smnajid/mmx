@@ -112,10 +112,8 @@ class CrossOrgOrderFlowE2ETest {
                 "mmx.cross-org.dead-letter-topic=" + OUTCOME_TOPIC + ".dlq.CGEG",
                 "mmx.cross-org.consumer-enabled=true",
                 "mmx.cross-org.consumer-group=e2e-cgeg-" + RUN,
-                "mmx.cross-org.retry.max-attempts=3",
-                "mmx.cross-org.retry.initial-backoff-ms=200",
-                "mmx.cross-org.retry.failure-threshold=5",
-                "mmx.cross-org.retry.recovery-duration-ms=30000"));
+                "mmx.cross-org.circuit.failure-threshold=5",
+                "mmx.cross-org.circuit.recovery-duration-ms=30000"));
         cgegUrl = baseUrl(cgeg);
     }
 
@@ -312,7 +310,8 @@ class CrossOrgOrderFlowE2ETest {
                 "spring.datasource.username=" + pg.getUsername(),
                 "spring.datasource.password=" + pg.getPassword(),
                 "spring.kafka.bootstrap-servers=" + SharedKafkaTestBroker.bootstrapServers(),
-                // Only leg B is under test: keep the other outbox relays quiet.
+                // Only the routed flow is under test: keep the unrelated outbox relays quiet. The leg-A
+                // resend relay stays on, as deployed.
                 "mmx.backoffice.outbox.relay-enabled=false",
                 "mmx.oncall.outbox.relay-enabled=false",
                 "mmx.institution.outbox.relay-enabled=false"));

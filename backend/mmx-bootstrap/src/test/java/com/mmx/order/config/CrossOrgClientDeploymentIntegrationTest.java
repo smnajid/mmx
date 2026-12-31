@@ -49,12 +49,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * system.
  *
  * <p>Guards the client-side cross-org wiring: Leg-A outbound {@link RemoteRoutingGateway} wrapped
- * in the retry/circuit-breaker resilience decorator, the external-identity resolution hook
+ * in the circuit-breaker decorator, the external-identity resolution hook
  * ({@link ExternalIdentityGateway}),
  * {@code ApplyRemoteOrderOutcomeUseCase}, and a {@link HubLocalityResolver} that always resolves
  * REMOTE (V1 deployment-role-based locality). The property block mirrors
  * {@code application-cgeg.yml}'s {@code mmx.cross-org.*} shape so a binding typo (e.g. a renamed
- * retry key silently binding to null) fails here instead of at deployment start-up.
+ * circuit key silently binding to null) fails here instead of at deployment start-up.
  * The Leg-B Kafka listener is left disabled ({@code consumer-enabled=false}) — no broker exists in
  * the {@code fast|integration} loop; its wiring is covered by the e2e suite.
  *
@@ -73,14 +73,13 @@ import static org.assertj.core.api.Assertions.assertThat;
         "mmx.cross-org.own-legal-entity-codes=CGD",
         "mmx.cross-org.reference-data-remote=true",
         "mmx.cross-org.remote-routing-gateway.credential-key=test-client-key",
-        "mmx.cross-org.retry.max-attempts=3",
-        "mmx.cross-org.retry.initial-backoff-ms=500",
-        "mmx.cross-org.retry.failure-threshold=5",
-        "mmx.cross-org.retry.recovery-duration-ms=30000",
+        "mmx.cross-org.circuit.failure-threshold=5",
+        "mmx.cross-org.circuit.recovery-duration-ms=30000",
         "mmx.cross-org.consumer-enabled=false",
         "mmx.backoffice.outbox.relay-enabled=false",
         "mmx.oncall.outbox.relay-enabled=false",
         "mmx.institution.outbox.relay-enabled=false",
+        "mmx.leg-a.outbox.relay-enabled=false",
 })
 @SpringBootTest(classes = MmxApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CrossOrgClientDeploymentIntegrationTest extends SharedPostgresTestBase {

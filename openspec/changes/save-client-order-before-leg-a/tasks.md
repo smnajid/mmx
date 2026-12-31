@@ -36,9 +36,9 @@ Sections 1 to 5 belong to **backend**, section 6 to **docs**. There is no fronte
 
 ## 5. Bootstrap: wiring and behaviour on a real database (backend)
 
-- [ ] 5.1 **[bootstrap]** Write failing `LegARequestOutboxIntegrationTest` (`integration`, client role, relays off, no `rest-test` profile): `schedule` without a transaction fails; an order and its request roll back together; two concurrent claims never return the same request; a closed request is never claimed. Command: `mvn test -pl mmx-bootstrap -am -Dtest=LegARequestOutboxIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 5.2 **[bootstrap]** Wire the new beans in `CrossOrgRoutingModuleConfiguration` and a `TransactionTemplate` implementation of `UnitOfWork` for every deployment, and delete `TransactionalIntakeUseCase`. Rename the `retry` properties to `circuit` in `CrossOrgRoutingProperties` and `application-cgeg.yml`, add the `mmx.leg-a.outbox.*` defaults, and correct the awaiting-hub comment in `application.yml`. Adapt the four tests that use the old properties or constructor (`CrossOrgClientDeploymentIntegrationTest`, `CrossOrgRoutingModuleConfigurationTest`, `CrossOrgOrderFlowE2ETest`, `RoutingOutcomeDeadLetterE2ETest`) and disable the new relay in client-role contexts that do not need it. Done when 5.1 is green
-- [ ] 5.3 **[bootstrap]** Write failing `RemoteIntakeLegAIntegrationTest` (`integration`, client role, relay off, resends driven through `ResendLegAUseCase`, stub hub that can delay, drop, accept, refuse or answer `400`). Command: `mvn test -pl mmx-bootstrap -am -Dtest=RemoteIntakeLegAIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
+- [x] 5.1 **[bootstrap]** Write failing `LegARequestOutboxIntegrationTest` (`integration`, client role, relays off, no `rest-test` profile): `schedule` without a transaction fails; an order and its request roll back together; two concurrent claims never return the same request; a closed request is never claimed. Command: `mvn test -pl mmx-bootstrap -am -Dtest=LegARequestOutboxIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] 5.2 **[bootstrap]** Wire the new beans in `CrossOrgRoutingModuleConfiguration` and a `TransactionTemplate` implementation of `UnitOfWork` for every deployment, and delete `TransactionalIntakeUseCase`. Rename the `retry` properties to `circuit` in `CrossOrgRoutingProperties` and `application-cgeg.yml`, add the `mmx.leg-a.outbox.*` defaults, and correct the awaiting-hub comment in `application.yml`. Adapt the four tests that use the old properties or constructor (`CrossOrgClientDeploymentIntegrationTest`, `CrossOrgRoutingModuleConfigurationTest`, `CrossOrgOrderFlowE2ETest`, `RoutingOutcomeDeadLetterE2ETest`) and disable the new relay in client-role contexts that do not need it. Done when 5.1 is green
+- [x] 5.3 **[bootstrap]** Write failing `RemoteIntakeLegAIntegrationTest` (`integration`, client role, relay off, resends driven through `ResendLegAUseCase`, stub hub that can delay, drop, accept, refuse or answer `400`). Command: `mvn test -pl mmx-bootstrap -am -Dtest=RemoteIntakeLegAIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
   - a repeat during a slow first request returns `200` with the same id, and the hub sees one routing id
   - while the hub holds the request, the order is readable as `RECEIVED` with `awaitingHubSince` set, and no pooled connection is in use
   - Leg B `ACCEPTED` then `EXECUTED` applied during the call survive the late accept, and the response says `EXECUTED`
@@ -47,10 +47,10 @@ Sections 1 to 5 belong to **backend**, section 6 to **docs**. There is no fronte
   - a refusal on a resend gives `REJECTED`, `ROUTING_FAILURE` and the hub's reason
   - a `400` for one order does not hold up another
   - two simultaneous submissions give one `201` and one `200`
-- [ ] 5.4 **[bootstrap]** Set `spring.jpa.open-in-view: false` in `application.yml` and fix what 5.3 still shows, until green
-- [ ] 5.5 **[bootstrap]** Write failing `SchedulerPoolIntegrationTest` (`integration`): while one task on the application's scheduler is blocked, a second scheduled task still runs within two seconds. Command: `mvn test -pl mmx-bootstrap -am -Dtest=SchedulerPoolIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 5.6 **[bootstrap]** Set `spring.task.scheduling.pool.size: 5` in `application.yml`, until green. If the separate scheduler fix has landed, drop 5.5 and only raise its number
-- [ ] 5.7 **[bootstrap]** Confirm the architecture rules and test tags: `mvn test -pl mmx-bootstrap -am -Dtest='HexagonalArchitectureTest,TestCategoryTaggingTest' -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] 5.4 **[bootstrap]** Set `spring.jpa.open-in-view: false` in `application.yml` and fix what 5.3 still shows, until green
+- [x] 5.5 **[bootstrap]** Write failing `SchedulerPoolIntegrationTest` (`integration`): while one task on the application's scheduler is blocked, a second scheduled task still runs within two seconds. Command: `mvn test -pl mmx-bootstrap -am -Dtest=SchedulerPoolIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] 5.6 **[bootstrap]** Set `spring.task.scheduling.pool.size: 5` in `application.yml`, until green. If the separate scheduler fix has landed, drop 5.5 and only raise its number
+- [x] 5.7 **[bootstrap]** Confirm the architecture rules and test tags: `mvn test -pl mmx-bootstrap -am -Dtest='HexagonalArchitectureTest,TestCategoryTaggingTest' -Dsurefire.failIfNoSpecifiedTests=false`
 
 ## 6. Docs (docs)
 

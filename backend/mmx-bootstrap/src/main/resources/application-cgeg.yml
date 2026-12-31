@@ -12,7 +12,7 @@ mmx:
     kafka:
       topic: mmx.order.executed.CGEG
   cross-org:
-    # role=client registers: RemoteRoutingGateway (Leg A outbound, retry + circuit-breaker),
+    # role=client registers: RemoteRoutingGateway (Leg A outbound, circuit-breaker), the leg-A resend,
     # ExternalIdentityGateway, ApplyRemoteOrderOutcomeUseCase + Leg-B Kafka listener.
     role: client
     # This deployment's LegalEntities — the Leg-B consumer filters
@@ -37,14 +37,12 @@ mmx:
     consumer-group: mmx-cgeg-routed-outcome
     # Leg-B failures never skip an outcome: a broken pair is retried consumer-max-attempts times, then
     # dead-lettered to this CGEG-owned topic; a malformed record is dead-lettered at once; transient
-    # failures retry forever with capped backoff. (Separate from the leg-A retry block below.)
+    # failures retry forever with capped backoff. (Unrelated to leg A.)
     consumer-max-attempts: 3
     dead-letter-topic: mmx.routed-order-outcome.LODH.dlq.CGEG
-    # Gateway retry / circuit-breaker policy (silence is never terminal — failures keep the
-    # client-side order in Received and surface as ops signals, not state transitions).
-    retry:
-      max-attempts: 3
-      initial-backoff-ms: 500
+    # Leg-A circuit-breaker (silence is never terminal — failures keep the client-side order in
+    # Received and surface as ops signals, not state transitions). Resending: mmx.leg-a.outbox.*.
+    circuit:
       failure-threshold: 5
       recovery-duration-ms: 30000
 spring:

@@ -10,14 +10,17 @@ import com.mmx.order.adapter.out.integration.RemoteOnCallRateRepository;
 import com.mmx.order.adapter.out.integration.RemoteReferenceDataContext;
 import com.mmx.order.adapter.out.integration.RemoteRoutingGatewayRestAdapter;
 import com.mmx.order.adapter.out.integration.RemoteTermRateRepository;
-import com.mmx.order.adapter.out.integration.ThreadSleeper;
+import com.mmx.order.adapter.out.messaging.LegARequestOutboxAdapter;
 import com.mmx.order.adapter.out.messaging.RoutingOutcomeDeadLetterRecoverer;
 import com.mmx.order.adapter.out.messaging.RoutingOutcomeErrorHandlers;
 import com.mmx.order.adapter.out.messaging.RoutingOutcomeOutboxAdapter;
+import com.mmx.order.adapter.out.messaging.repository.SpringDataLegARequestOutboxRepository;
 import com.mmx.order.adapter.out.persistence.JpaCrossOrgMembershipAdapter;
 import com.mmx.order.application.port.in.AcceptRoutedHubOrderUseCase;
 import com.mmx.order.application.port.in.ApplyRemoteOrderOutcomeUseCase;
 import com.mmx.order.application.port.in.ListGrantedHubRatesUseCase;
+import com.mmx.order.application.port.in.ResendLegAUseCase;
+import com.mmx.order.application.port.out.AuditLogger;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.CrossOrgCredentialBinder;
 import com.mmx.order.application.port.out.CrossOrgMembershipPort;
@@ -27,6 +30,7 @@ import com.mmx.order.application.port.out.HubLocalityResolver;
 import com.mmx.order.application.port.out.ClientEnablementRepository;
 import com.mmx.order.application.port.out.HubInstitutionCatalog;
 import com.mmx.order.application.port.out.InstitutionRepository;
+import com.mmx.order.application.port.out.LegARequestOutbox;
 import com.mmx.order.application.port.out.LegalEntityRepository;
 import com.mmx.order.application.port.out.ManagedCurrencyRepository;
 import com.mmx.order.application.port.out.OnCallRateRepository;
@@ -34,14 +38,16 @@ import com.mmx.order.application.port.out.OperationalSignalPort;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.ReferenceGenerator;
 import com.mmx.order.application.port.out.RemoteRoutingGateway;
-import com.mmx.order.application.port.out.RemoteRoutingRetryPolicy;
+import com.mmx.order.application.port.out.RemoteRoutingCircuitPolicy;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
-import com.mmx.order.application.port.out.Sleeper;
 import com.mmx.order.application.port.out.TermRateRepository;
+import com.mmx.order.application.port.out.UnitOfWork;
 import com.mmx.order.application.service.AcceptRoutedHubOrderService;
 import com.mmx.order.application.service.GrantedHubRatesService;
 import com.mmx.order.application.service.ApplyRemoteOrderOutcomeService;
+import com.mmx.order.application.service.LegAHandshake;
 import com.mmx.order.application.service.RemoteRoutedOrderIntake;
+import com.mmx.order.application.service.ResendLegAService;
 import com.mmx.order.application.service.ResilientRemoteRoutingGateway;
 import com.mmx.order.domain.model.HubLocality;
 import com.mmx.order.domain.model.LegalEntityCode;
@@ -49,6 +55,7 @@ import com.mmx.order.domain.model.LegalEntityCode;
 import java.time.Duration;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -65,8 +72,9 @@ import org.springframework.kafka.core.KafkaTemplate;
  *   <li><strong>hub</strong> (LODH): leg-A inbound ({@link AcceptRoutedHubOrderUseCase}), leg-B
  *       outbox ({@link RoutingOutcomeOutbox}), credential binding
  *       ({@link CrossOrgCredentialBinder}), membership check ({@link CrossOrgMembershipPort}).
- *   <li><strong>client</strong> (CGEG): leg-A outbound ({@link RemoteRoutingGateway} with retry +
- *       circuit-breaker), external identity ({@link ExternalIdentityGateway}), leg-B apply
+ *   <li><strong>client</strong> (CGEG): leg-A outbound ({@link RemoteRoutingGateway} with its
+ *       circuit-breaker, the stored requests {@link LegARequestOutbox} and their resend
+ *       {@link ResendLegAUseCase}), external identity ({@link ExternalIdentityGateway}), leg-B apply
  *       ({@link ApplyRemoteOrderOutcomeUseCase}), remote-backed reference-data adapters.
  * </ul>
  *
@@ -166,25 +174,16 @@ public class CrossOrgRoutingModuleConfiguration {
 
     @Bean
     @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
-    public Sleeper sleeper() {
-        return new ThreadSleeper();
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
     public OperationalSignalPort operationalSignalPort() {
         return new LoggingOperationalSignalAdapter();
     }
 
     @Bean
     @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
-    public RemoteRoutingRetryPolicy remoteRoutingRetryPolicy(CrossOrgRoutingProperties props) {
-        var r = props.retry();
-        return new RemoteRoutingRetryPolicy(
-                r.maxAttempts(),
-                Duration.ofMillis(r.initialBackoffMs()),
-                r.failureThreshold(),
-                Duration.ofMillis(r.recoveryDurationMs()));
+    public RemoteRoutingCircuitPolicy remoteRoutingCircuitPolicy(CrossOrgRoutingProperties props) {
+        var circuit = props.circuit();
+        return new RemoteRoutingCircuitPolicy(
+                circuit.failureThreshold(), Duration.ofMillis(circuit.recoveryDurationMs()));
     }
 
     @Bean(name = "remoteRoutingGateway")
@@ -192,14 +191,47 @@ public class CrossOrgRoutingModuleConfiguration {
     public RemoteRoutingGateway remoteRoutingGateway(
             CrossOrgRoutingProperties props,
             Clock clock,
-            Sleeper sleeper,
             OperationalSignalPort signalPort,
-            RemoteRoutingRetryPolicy retryPolicy) {
+            RemoteRoutingCircuitPolicy circuitPolicy) {
         var endpoint = props.remoteRoutingGateway();
         var restAdapter =
                 new RemoteRoutingGatewayRestAdapter(endpoint.baseUrl(), endpoint.credentialKey());
-        return new ResilientRemoteRoutingGateway(
-                restAdapter, clock, sleeper, signalPort, retryPolicy);
+        return new ResilientRemoteRoutingGateway(restAdapter, clock, signalPort, circuitPolicy);
+    }
+
+    /** A bean, not a plain object, so that its {@code MANDATORY} transaction rules apply. */
+    @Bean
+    @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
+    public LegARequestOutbox legARequestOutbox(
+            SpringDataLegARequestOutboxRepository repository,
+            @Value("${mmx.leg-a.outbox.initial-backoff-ms:15000}") long initialBackoffMs,
+            @Value("${mmx.leg-a.outbox.max-backoff-ms:60000}") long maxBackoffMs) {
+        return new LegARequestOutboxAdapter(
+                repository, Duration.ofMillis(initialBackoffMs), Duration.ofMillis(maxBackoffMs));
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
+    public LegAHandshake legAHandshake(
+            RemoteRoutingGateway remoteRoutingGateway,
+            OrderRepository orderRepository,
+            LegARequestOutbox legARequestOutbox,
+            UnitOfWork unitOfWork,
+            AuditLogger auditLogger,
+            Clock clock) {
+        return new LegAHandshake(
+                remoteRoutingGateway, orderRepository, legARequestOutbox, unitOfWork, auditLogger, clock);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
+    public ResendLegAUseCase resendLegAUseCase(
+            LegARequestOutbox legARequestOutbox,
+            OrderRepository orderRepository,
+            LegAHandshake legAHandshake,
+            UnitOfWork unitOfWork,
+            Clock clock) {
+        return new ResendLegAService(legARequestOutbox, orderRepository, legAHandshake, unitOfWork, clock);
     }
 
     @Bean
@@ -212,17 +244,23 @@ public class CrossOrgRoutingModuleConfiguration {
     @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
     public RemoteRoutedOrderIntake remoteRoutedOrderIntake(
             ExternalIdentityGateway externalIdentityGateway,
-            RemoteRoutingGateway remoteRoutingGateway,
             InstitutionRepository institutionRepository,
             ClientEnablementRepository clientEnablementRepository,
             OrderRepository orderRepository,
+            LegARequestOutbox legARequestOutbox,
+            LegAHandshake legAHandshake,
+            UnitOfWork unitOfWork,
+            AuditLogger auditLogger,
             Clock clock) {
         return new RemoteRoutedOrderIntake(
                 externalIdentityGateway,
-                remoteRoutingGateway,
                 institutionRepository,
                 clientEnablementRepository,
                 orderRepository,
+                legARequestOutbox,
+                legAHandshake,
+                unitOfWork,
+                auditLogger,
                 clock);
     }
 

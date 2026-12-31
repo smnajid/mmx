@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Cross-org routing configuration: transport endpoints, credentials, retry/circuit-breaker policy,
+ * Cross-org routing configuration: transport endpoints, credentials, circuit-breaker policy,
  * and the credential-to-legal-entity binding store. Bound from {@code mmx.cross-org.*} properties.
  *
  * <p>Each deployment is provisioned with:
@@ -18,14 +18,15 @@ import java.util.Set;
  *   <li>{@code remote-routing-gateway.credential-key} — this deployment's transport credential</li>
  *   <li>{@code external-identity.base-url} — external identity system endpoint (CGEG-side)</li>
  *   <li>{@code credentials} — map of credential → LegalEntityCode (LODH-side)</li>
- *   <li>{@code retry.*} — gateway retry/circuit-breaker parameters</li>
+ *   <li>{@code circuit.*} — leg-A circuit-breaker parameters (resending itself is configured under
+ *       {@code mmx.leg-a.outbox.*})</li>
  *   <li>{@code reference-data-remote} — use remote-backed reference-data adapters (client-side)</li>
  *   <li>{@code own-legal-entity-codes} — this client deployment's LegalEntities; the leg-B consumer
  *       filters {@code originatingLegalEntityCode ∈ own-legal-entity-codes} (client-side)</li>
  *   <li>{@code outcome-topic} — the hub-owned, org-suffixed leg-B topic to consume
  *       (e.g. {@code mmx.routed-order-outcome.LODH}); client-side</li>
  *   <li>{@code consumer-max-attempts} — attempts (default 3) a leg-B record that breaks its routed pair
- *       gets before it is dead-lettered; client-side. Not the leg-A {@code retry.*} block.</li>
+ *       gets before it is dead-lettered; client-side. Unrelated to leg A.</li>
  *   <li>{@code dead-letter-topic} — the consumer-owned leg-B dead-letter topic
  *       (e.g. {@code mmx.routed-order-outcome.LODH.dlq.CGEG}); required when the consumer is enabled</li>
  * </ul>
@@ -37,7 +38,7 @@ public record CrossOrgRoutingProperties(
         Endpoint remoteRoutingGateway,
         Endpoint externalIdentity,
         Map<String, String> credentials,
-        Retry retry,
+        Circuit circuit,
         boolean referenceDataRemote,
         Set<String> ownLegalEntityCodes,
         String outcomeTopic,
@@ -46,11 +47,7 @@ public record CrossOrgRoutingProperties(
 
     public record Endpoint(String baseUrl, String credentialKey) {}
 
-    public record Retry(
-            int maxAttempts,
-            long initialBackoffMs,
-            int failureThreshold,
-            long recoveryDurationMs) {}
+    public record Circuit(int failureThreshold, long recoveryDurationMs) {}
 
     public boolean isHub() {
         return "hub".equalsIgnoreCase(role);
