@@ -4,9 +4,13 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mmx.order.application.port.out.RemoteRoutingGateway;
+import com.mmx.order.application.port.out.RemoteRoutingInvalidRequestException;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
 import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -19,13 +23,16 @@ import java.time.Instant;
 /**
  * CGEG leg-A REST client. Posts a {@link RemoteRoutingRequest} to the LODH inbound
  * {@code POST /api/v1/cross-org/routed-orders} endpoint with the {@code X-MMX-CrossOrg-Key} transport
- * credential. On 200 returns accept; on 422 returns reject; on any other status or transport error
- * throws {@link RemoteRoutingTransientFailureException} (the caller's circuit-breaker retries or opens).
+ * credential. On 200 returns accept; on 422 returns reject. Anything else is no answer, so the stored
+ * request is resent: 400 throws {@link RemoteRoutingInvalidRequestException}, which concerns this request
+ * only and does not count toward the caller's circuit breaker; any other status or a transport error throws
+ * {@link RemoteRoutingTransientFailureException}, which does. One call sends one request.
  *
  * <p>Spec: {@code order-routing} — cross-org routing transport backbone.
  */
 public final class RemoteRoutingGatewayRestAdapter implements RemoteRoutingGateway {
 
+    private static final Logger log = LoggerFactory.getLogger(RemoteRoutingGatewayRestAdapter.class);
     private static final String CREDENTIAL_HEADER = "X-MMX-CrossOrg-Key";
     private static final ObjectMapper JSON = new ObjectMapper().setSerializationInclusion(
             JsonInclude.Include.NON_NULL);
@@ -66,6 +73,12 @@ public final class RemoteRoutingGatewayRestAdapter implements RemoteRoutingGatew
             }
             if (status == 422) {
                 return new RemoteRoutingResponse.Reject(extractReason(response.body()));
+            }
+            // The response body is not logged: it can echo the request.
+            log.warn("Leg-A request got no answer, routingId={} httpStatus={}", request.routingId(), status);
+            if (status == 400) {
+                throw new RemoteRoutingInvalidRequestException(
+                        "LODH leg-A returned HTTP 400: " + response.body());
             }
             throw new RemoteRoutingTransientFailureException(
                     "LODH leg-A returned HTTP " + status + ": " + response.body());

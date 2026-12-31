@@ -1,7 +1,12 @@
 package com.mmx.order.adapter.out.integration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mmx.order.application.port.out.RemoteRoutingInvalidRequestException;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
 import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
@@ -18,11 +23,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -120,6 +130,67 @@ class RemoteRoutingGatewayRestAdapterTest {
 
         assertThatThrownBy(() -> adapter.route(termRequest()))
                 .isInstanceOf(RemoteRoutingTransientFailureException.class);
+    }
+
+    @Test
+    void route_on400_throwsInvalidRequest_whichConcernsThisRequestOnly() {
+        handler.respondWith(400, "Bad Request");
+
+        var adapter = new RemoteRoutingGatewayRestAdapter("http://localhost:" + port, CREDENTIAL);
+
+        assertThatThrownBy(() -> adapter.route(termRequest()))
+                .isExactlyInstanceOf(RemoteRoutingInvalidRequestException.class)
+                .hasMessageContaining("400");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 500})
+    void route_onOtherUnansweredStatus_throwsThePlainTransientFailure(int status) {
+        handler.respondWith(status, "no answer");
+
+        var adapter = new RemoteRoutingGatewayRestAdapter("http://localhost:" + port, CREDENTIAL);
+
+        assertThatThrownBy(() -> adapter.route(termRequest()))
+                .isExactlyInstanceOf(RemoteRoutingTransientFailureException.class)
+                .hasMessageContaining(String.valueOf(status));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403})
+    void route_onRefusedStatus_logsAWarningWithoutTheResponseBody(int status) {
+        handler.respondWith(status, "echo of CGD-CLIENT-ACC");
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        var logger = (Logger) LoggerFactory.getLogger(RemoteRoutingGatewayRestAdapter.class);
+        logger.addAppender(logs);
+        var adapter = new RemoteRoutingGatewayRestAdapter("http://localhost:" + port, CREDENTIAL);
+
+        try {
+            assertThatThrownBy(() -> adapter.route(termRequest()))
+                    .isInstanceOf(RemoteRoutingTransientFailureException.class);
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        assertThat(logs.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage())
+                    .contains(routingUuid().toString(), String.valueOf(status))
+                    .doesNotContain("CGD-CLIENT-ACC", CREDENTIAL);
+        });
+    }
+
+    /** A hub that takes the connection and never answers. Lasts as long as the adapter's request timeout. */
+    @Test
+    void route_onTimeout_throwsThePlainTransientFailure() throws Exception {
+        try (var silentHub = new ServerSocket(0)) {
+            var adapter = new RemoteRoutingGatewayRestAdapter(
+                    "http://localhost:" + silentHub.getLocalPort(), CREDENTIAL);
+
+            assertThatThrownBy(() -> adapter.route(termRequest()))
+                    .isExactlyInstanceOf(RemoteRoutingTransientFailureException.class)
+                    .hasCauseInstanceOf(HttpTimeoutException.class);
+        }
     }
 
     private static UUID routingUuid() {
