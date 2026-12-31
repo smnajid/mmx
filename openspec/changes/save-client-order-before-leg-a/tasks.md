@@ -54,11 +54,11 @@ Sections 1 to 5 belong to **backend**, section 6 to **docs**. There is no fronte
 
 ## 6. Docs (docs)
 
-- [ ] 6.1 **[docs]** Amend `docs/adr/0006-*.md`: the stored request owns resending, without limit; the gateway owns the circuit breaker and the operational signal. In `docs/adr/0002-*.md`, record that the client-side order is committed before Leg A, and close the known gap about the missing routing id. Verify with `scripts/check-doc-refs.sh`
-- [ ] 6.2 **[docs]** Update the `CONTEXT.md` entries **Received**, **Awaiting the hub**, **Leg A**, **RemoteRoutingGateway**, **Silence is never terminal** and **Cross-org routing**: save first, one synchronous request, resending until answered, Leg B takes precedence. Verify that no entry still says that the gateway retries
-- [ ] 6.3 **[docs]** Update `docs/agents/codebase-map.md` (V29, `LegAHandshake`, `ResendLegAUseCase`, the relay) and `.serena/memories/backend/core.md` (intake transactions through `UnitOfWork`, `open-in-view: false`, client-role tests also disable `mmx.leg-a.outbox.relay-enabled`, the scheduler pool size counts the relays). Verify with `scripts/check-doc-refs.sh`
+- [x] 6.1 **[docs]** Amend `docs/adr/0006-*.md`: the stored request owns resending, without limit; the gateway owns the circuit breaker and the operational signal. In `docs/adr/0002-*.md`, record that the client-side order is committed before Leg A, and close the known gap about the missing routing id. Verify with `scripts/check-doc-refs.sh`
+- [x] 6.2 **[docs]** Update the `CONTEXT.md` entries **Received**, **Awaiting the hub**, **Leg A**, **RemoteRoutingGateway**, **Silence is never terminal** and **Cross-org routing**: save first, one synchronous request, resending until answered, Leg B takes precedence. Verify that no entry still says that the gateway retries
+- [x] 6.3 **[docs]** Update `docs/agents/codebase-map.md` (V29, `LegAHandshake`, `ResendLegAUseCase`, the relay) and `.serena/memories/backend/core.md` (intake transactions through `UnitOfWork`, `open-in-view: false`, client-role tests also disable `mmx.leg-a.outbox.relay-enabled`, the scheduler pool size counts the relays). Verify with `scripts/check-doc-refs.sh`
 
 ## 7. Final verification
 
 - [ ] 7.1 Run full `cd backend && mvn test` — all modules green
-- [ ] 7.2 Run `openspec validate --all --strict` — green
+- [x] 7.2 Run `openspec validate --all --strict` — green

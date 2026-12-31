@@ -77,7 +77,7 @@ Use when behaviour is specified as a **capability** rather than a single feature
 |------|------------------|---------------------------|
 | Architecture | `backend-hexagonal-architecture` | `ArchitectureRules`, `DomainArchitectureTest`, `HexagonalArchitectureTest` |
 | Identity & tenancy | `user-identity-and-scoping`, `legal-entity-tenancy` | `SessionScopeController`, `ReScopeService`, `ScopeContextProvider`, `TraderContextService`, `X-User-Id` header |
-| Order lifecycle & routing | `money-market-order-lifecycle`, `order-routing`, `execution-contract-number` | `IntakeService`, `RoutedOrderIntake` (local routing), `RemoteRoutedOrderIntake` + `AcceptRoutedHubOrderService` (cross-org leg A), `RoutedOrderLink`, routing columns on orders |
+| Order lifecycle & routing | `money-market-order-lifecycle`, `order-routing`, `execution-contract-number` | `IntakeService`, `RoutedOrderIntake` (local routing), `RemoteRoutedOrderIntake` + `LegAHandshake` + `ResendLegAService` + `AcceptRoutedHubOrderService` (cross-org leg A), `RoutedOrderLink`, routing columns on orders |
 | Desk UX | `trader-desk-navigation`, `trader-order-detail-actions`, `desk-order-queries`, `trader-received-queue`, `trader-executed-queue` | `app.routes.ts`, `trader-desk.guard.ts`, `features/order-details/`, `DeskOrderQueryService` |
 | Settings & reference data | `managed-currency-settings`, `institution-onboarding`, `institution-counterparty-accounts`, `term-rate-daily-upload`, `delegated-institution-grants` | settings controllers + `features/*-settings/`, `features/delegated-grants/` |
 | Settings UI | `currency-settings-ui`, `term-rate-settings-ui`, `oncall-rate-settings-ui` | matching `features/` folders |
@@ -110,9 +110,9 @@ mmx-bootstrap
 | `mmx-application` | Use cases (`port/in`), ports (`port/out`), services, commands | Business orchestration — **prefer over adapters** |
 | `mmx-adapter-in-rest` | REST controllers, mappers, `GlobalExceptionHandler`, `config/AwaitingHubJsonConfiguration` (omits the absent awaiting-hub fields) | HTTP surface (thin — no business rules) |
 | `mmx-adapter-out-persistence` | JPA entities, Spring Data repos, `Jpa*Repository` adapters, `RequestScopeContextProvider` | DB mapping, Flyway-backed tables, tenancy-scoped queries |
-| `mmx-adapter-out-messaging` | Outbox, handoff relay workers, payload mappers | Async back-office publish; institution export (`InstitutionExportOutboxAdapter`, `InstitutionUpdatedV1PayloadMapper`, `InstitutionExportRelay`/`InstitutionExportRelayWorker`, toggle `mmx.institution.outbox.relay-enabled`) |
+| `mmx-adapter-out-messaging` | Outbox, handoff relay workers, payload mappers | Async back-office publish; institution export (`InstitutionExportOutboxAdapter`, `InstitutionUpdatedV1PayloadMapper`, `InstitutionExportRelay`/`InstitutionExportRelayWorker`, toggle `mmx.institution.outbox.relay-enabled`); client-side leg-A request outbox and resend (`LegARequestOutboxAdapter`, `LegAResendRelay`, toggle `mmx.leg-a.outbox.relay-enabled`) |
 | `mmx-adapter-out-integration` | `UuidReferenceGenerator`, cross-org REST adapters | Reference generation, leg-A client, `RemoteHubInstitutionCatalog` (remote client's read of the hub's `/cross-org/reference/institutions`), `RemoteManagedCurrencyRepository` / `RemoteDelegatedGrantRepository`, `RemoteTermRateRepository` + read-only `RemoteOnCallRateRepository` (PM order-creation rates from the hub's grant-scoped `/cross-org/reference/term-rates/latest` and `/oncall-segments`; a failed hub read throws `HubReferenceDataUnavailableException` → 503) |
-| `mmx-bootstrap` | `*ModuleConfiguration`, transactional use-case wrappers, `application.yml` | Wiring beans, Flyway migrations |
+| `mmx-bootstrap` | `*ModuleConfiguration`, transactional use-case wrappers, `TransactionTemplateUnitOfWork`, `application.yml` | Wiring beans, Flyway migrations |
 
 **Package root:** `com.mmx.order` in all modules.
 
@@ -159,6 +159,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 ### Application layer patterns
 
 - **Orders:** `DeskOrderQueryService`, `AssignmentService`, `ExecuteOrderService`, `OrderLifecycleService`, `UpdateOrderService`, `IntakeService`, `ListLiveContractsService`, …
+- **Cross-org leg A (client side):** `RemoteRoutedOrderIntake` saves the order and its request, `LegAHandshake` sends once and applies the answer, `ResendLegAService` (`ResendLegAUseCase`) resends. Out-ports `LegARequestOutbox`, `UnitOfWork` (services open their own transactions; nested calls join).
 - **Client order view:** `ClientOrderQueryService` (port `ClientOrderQueries`; `OrderRepository.findClientOrders`, paged by created_at desc; CLIENT_REPRESENTATIVE only); awaiting-hub thresholds via `HubResponsePolicyQuery` (`HubResponsePolicyService`; `mmx.routing.awaiting-hub.*`)
 - **Identity:** `ResolveUserScopeService`, `ReScopeService`, `ListHeldScopesService` (`ListHeldScopesUseCase`/`HeldScopes`); port `ScopeContextProvider`. Package-private helpers: `OrganisationScopes` (filters scopes to this deployment's Organisation), `DeskRoleGuard` (Trader-only desk reads + assign/unassign/execute/cancel/reject; forbidden = `UnauthorizedUserException` → 403 `UNAUTHORIZED_TRADER`)
 - **On-call rates:** `AddOnCallRateService`, `ConfirmOnCallRateService`, `ListOnCallRateSegmentsService`, `CancelOnCallRateService`, …
@@ -188,6 +189,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 | V21 | order routing columns (`routing_id`, originating entity/ref) |
 | V22 | `global_account` |
 | V27 | institution counterparty accounts + `version`, onboarded-institution unique index (hub FKs dropped), order `counterparty_account`/`client_counterparty_account` snapshots, `client_institution_enablement`, `institution_export_outbox` |
+| V29 | `leg_a_request_outbox` (client-side leg-A requests awaiting an answer) |
 
 ### Tests (backend)
 
