@@ -60,5 +60,5 @@ Sections 1 to 5 belong to **backend**, section 6 to **docs**. There is no fronte
 
 ## 7. Final verification
 
-- [ ] 7.1 Run full `cd backend && mvn test` — all modules green
+- [x] 7.1 Run full `cd backend && mvn test` — all modules green
 - [x] 7.2 Run `openspec validate --all --strict` — green
