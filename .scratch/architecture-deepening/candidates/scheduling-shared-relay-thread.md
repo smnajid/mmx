@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved (in `save-client-order-before-leg-a`)
 Kind: risk
 Found: 2026-12-17 in cross-org-routing-hardening (P6 proof, broker paused ~7.5 min)
 
@@ -29,3 +29,10 @@ Fix next, as its own small change (TDD directly, per AGENTS.md "Planning by size
 3. Consider whether the fix is Trader-visible or material; if not, no OpenSpec change.
 
 Start after `fix/leg-a-resend-routing-id` is done, to avoid branch collisions in `backend/`.
+
+## Comments
+
+### 2026-12-31
+
+Fixed in `save-client-order-before-leg-a` (`spring.task.scheduling.pool.size: 5`, one thread per relay, pinned by
+`SchedulerPoolIntegrationTest`). Close this when that change is merged.
