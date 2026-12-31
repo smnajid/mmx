@@ -1,0 +1,49 @@
+16:39:32.709Z FAULT hub JVM stopped (no connection on :8080)
+16:39:32.709Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-2-1798735172-1"}
+    -> 16:39:32.757Z HTTP 201 after 0.0s {"orderId": "93017d1a-d8b7-4f4f-ac4d-04263bee6163", "status": "RECEIVED"}
+16:39:32.758Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-2-1798735172-2"}
+    -> 16:39:32.808Z HTTP 201 after 0.1s {"orderId": "d617e988-cf36-4fdf-98d8-b6be0ec5d073", "status": "RECEIVED"}
+16:39:32.809Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-2-1798735172-3"}
+    -> 16:39:32.855Z HTTP 201 after 0.0s {"orderId": "dbfdffbe-cca5-44e3-ae87-c4a4ca14e295", "status": "RECEIVED"}
+16:39:32.855Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-2-1798735172-4"}
+    -> 16:39:32.920Z HTTP 201 after 0.1s {"orderId": "5c3e24c8-c584-4ead-bc03-db27e156af40", "status": "RECEIVED"}
+16:39:32.920Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-2-1798735172-5"}
+    -> 16:39:32.980Z HTTP 201 after 0.1s {"orderId": "1302dec9-1052-4480-b593-245a38ad9a16", "status": "RECEIVED"}
+16:39:32.980Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-2-1798735172-6"}
+    -> 16:39:33.028Z HTTP 201 after 0.0s {"orderId": "ed69e25f-a589-42c4-bdc1-7c93070153c4", "status": "RECEIVED"}
+16:40:04.486Z circuit open, sample A
+    order 1: RECEIVED, outbox PENDING, attempts 2, next attempt 16:40:33
+    order 2: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 3: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 4: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 5: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 6: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:48 (due now)
+16:40:10.619Z circuit open, sample B (6 s later)
+    order 1: RECEIVED, outbox PENDING, attempts 2, next attempt 16:40:33
+    order 2: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 3: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 4: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 5: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:47 (due now)
+    order 6: RECEIVED, outbox PENDING, attempts 1, next attempt 16:39:48 (due now)
+16:40:39.811Z hub healthy again; nothing is resubmitted from here on
+16:41:07.723Z all six checked 27.5s after the hub was healthy
+    order 1: ROUTED, outbox CLOSED, attempts 3, next attempt 16:42:05
+    order 2: ROUTED, outbox CLOSED, attempts 3, next attempt 16:42:06
+    order 3: ROUTED, outbox CLOSED, attempts 2, next attempt 16:41:35
+    order 4: ROUTED, outbox CLOSED, attempts 2, next attempt 16:41:35
+    order 5: ROUTED, outbox CLOSED, attempts 2, next attempt 16:41:35
+    order 6: ROUTED, outbox CLOSED, attempts 2, next attempt 16:41:35
+    hub orders per routing id (orders 1-6): [1, 1, 1, 1, 1, 1]
+
+Client log (read after the run; the start script buffers it):
+  circuit-open operational signal:
+    16:39:32.972Z WARN Remote routing circuit OPEN: originatingLE=CGD, routingId=d6fa7370-0215-3f0e-a6a5-4a9d79ffdb36, consecutiveFailures=5, openedAt=2026-12-31T16:39:32.972036169Z
+  every send that got no answer:
+    16:39:32.751Z WARN Leg-A request got no answer, routingId=8ba2ffd8-3e35-3f49-8171-5589d031607e failure=ConnectException
+    16:39:32.803Z WARN Leg-A request got no answer, routingId=2118c0f9-868a-3cd1-91cd-b677e1b49e5f failure=ConnectException
+    16:39:32.849Z WARN Leg-A request got no answer, routingId=e1e3a99d-a71e-34c7-8768-71d757524516 failure=ConnectException
+    16:39:32.912Z WARN Leg-A request got no answer, routingId=08d16dd6-dc1f-3d43-8e0d-f5493dfdfd7c failure=ConnectException
+    16:39:32.970Z WARN Leg-A request got no answer, routingId=d6fa7370-0215-3f0e-a6a5-4a9d79ffdb36 failure=ConnectException
+    16:40:03.543Z WARN Leg-A request got no answer, routingId=8ba2ffd8-3e35-3f49-8171-5589d031607e failure=ConnectException
+    16:40:34.531Z WARN Leg-A request got no answer, routingId=2118c0f9-868a-3cd1-91cd-b677e1b49e5f failure=ConnectException
+  sends between sample A (16:40:04.486Z) and sample B (16:40:10.619Z): 0

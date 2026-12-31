@@ -1,0 +1,14 @@
+16:39:29.933Z FAULT hub JVM paused (kill -STOP)
+16:39:30.496Z first call still held
+    client orders for PROOF-3-1798735169: 1 ['RECEIVED'] routingId=83622a45-92dc-36a6-83f4-59774fe2f76f
+    client leg_a_request_outbox: {"status": "PENDING", "attempts": 1, "last_attempt": "16:39:30", "next_attempt": "16:39:45"}
+    hub orders for routingId: 0 []
+16:39:31.117Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-3-1798735169"} [2nd submission]
+    -> 16:39:31.141Z HTTP 200 after 0.0s {"orderId": "f8e14606-222d-4ede-99f8-4a57aef3518c", "status": "RECEIVED"}
+16:39:31.149Z hub JVM resumed (kill -CONT); first call was still unanswered
+16:39:29.934Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-3-1798735169"} [1st submission]
+    -> 16:39:31.208Z HTTP 201 after 1.3s {"orderId": "f8e14606-222d-4ede-99f8-4a57aef3518c", "status": "ROUTED"}
+16:39:31.339Z afterwards
+    client orders for PROOF-3-1798735169: 1 ['ROUTED'] routingId=83622a45-92dc-36a6-83f4-59774fe2f76f
+    client leg_a_request_outbox: {"status": "CLOSED", "attempts": 1, "last_attempt": "16:39:30", "next_attempt": "16:39:45"}
+    hub orders for routingId: 1 ['RECEIVED']

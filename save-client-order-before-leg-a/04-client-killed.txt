@@ -1,0 +1,14 @@
+16:41:10.803Z FAULT hub JVM stopped; a silent stand-in listens on :8080 (accepts, never answers, forwards nothing)
+16:41:11.304Z stand-in received: POST /api/v1/cross-org/routed-orders HTTP/1.1
+16:41:11.553Z call in flight: client order RECEIVED, routingId=0d0f2d59-be80-3a7c-8d26-9c2ed382369b, outbox {"status": "PENDING", "attempts": 1, "last_attempt": "16:41:10", "next_attempt": "16:41:25"}
+16:41:11.555Z FAULT client JVM killed (kill -9); call was unanswered
+16:41:10.803Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-4-1798735270"}
+    -> 16:41:11.596Z no response (connection dropped) after 0.8s {}
+16:41:11.644Z stand-in closed
+16:41:11.912Z client dead: order RECEIVED, outbox {"status": "PENDING", "attempts": 1, "last_attempt": "16:41:10", "next_attempt": "16:41:25"}
+16:41:40.242Z hub restarted, client still down: hub orders for routingId: 0
+16:42:14.039Z client healthy again; nothing is resubmitted from here on
+16:42:15.038Z recovered
+    client orders for PROOF-4-1798735270: 1 ['ROUTED'] routingId=0d0f2d59-be80-3a7c-8d26-9c2ed382369b
+    client leg_a_request_outbox: {"status": "CLOSED", "attempts": 2, "last_attempt": "16:42:13", "next_attempt": "16:42:43"}
+    hub orders for routingId: 1 ['RECEIVED']

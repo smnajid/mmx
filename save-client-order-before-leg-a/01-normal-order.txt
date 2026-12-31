@@ -1,0 +1,18 @@
+16:39:26.475Z client:8082 POST /api/v1/orders {"externalOrderReference": "PROOF-1-1798735166"}
+    -> 16:39:26.580Z HTTP 201 after 0.1s {"orderId": "8793fc11-1905-4edf-99a9-0107d05749ce", "status": "ROUTED"}
+16:39:26.709Z after intake
+    client orders for PROOF-1-1798735166: 1 ['ROUTED'] routingId=74d21e64-4f13-3bce-995c-266b8b4da414
+    client leg_a_request_outbox: {"status": "CLOSED", "attempts": 1, "last_attempt": "16:39:26", "next_attempt": "16:39:41"}
+    hub orders for routingId: 1 ['RECEIVED']
+16:39:27.358Z hub   :8080 POST /api/v1/orders/ffc21489-de65-4061-8203-3e4e540ca1f5/assign
+    -> 16:39:27.411Z HTTP 200 after 0.1s {"orderId": "ffc21489-de65-4061-8203-3e4e540ca1f5", "externalOrderReference": "74d21e64-4f13-3bce-995c-266b8b4da414", "status": "ASSIGNED"}
+16:39:27.412Z hub   :8080 POST /api/v1/orders/ffc21489-de65-4061-8203-3e4e540ca1f5/execute {"executedRate": 3.55}
+    -> 16:39:27.453Z HTTP 200 after 0.0s {"orderId": "ffc21489-de65-4061-8203-3e4e540ca1f5", "externalOrderReference": "74d21e64-4f13-3bce-995c-266b8b4da414", "status": "EXECUTED", "executedRate": 3.55}
+16:39:28.815Z client:8082 GET /api/v1/orders/8793fc11-1905-4edf-99a9-0107d05749ce
+    -> 16:39:28.845Z HTTP 200 after 0.0s {"orderId": "8793fc11-1905-4edf-99a9-0107d05749ce", "externalOrderReference": "PROOF-1-1798735166", "status": "EXECUTED", "executedRate": 3.55}
+16:39:28.845Z hub   :8080 GET /api/v1/orders/ffc21489-de65-4061-8203-3e4e540ca1f5
+    -> 16:39:28.880Z HTTP 200 after 0.0s {"orderId": "ffc21489-de65-4061-8203-3e4e540ca1f5", "externalOrderReference": "74d21e64-4f13-3bce-995c-266b8b4da414", "status": "EXECUTED", "executedRate": 3.55}
+16:39:29.019Z after hub execution
+    client orders for PROOF-1-1798735166: 1 ['EXECUTED'] routingId=74d21e64-4f13-3bce-995c-266b8b4da414
+    client leg_a_request_outbox: {"status": "CLOSED", "attempts": 1, "last_attempt": "16:39:26", "next_attempt": "16:39:41"}
+    hub orders for routingId: 1 ['EXECUTED']

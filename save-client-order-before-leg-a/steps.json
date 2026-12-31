@@ -1,0 +1,34 @@
+[
+  {
+    "n": 1,
+    "scenario": "Normal order",
+    "evidence": "01-normal-order.txt",
+    "expected": "201 ROUTED, one hub order, both EXECUTED, outbox CLOSED",
+    "observed": "intake HTTP 201 ROUTED; client EXECUTED, hub EXECUTED, hub orders 1, outbox CLOSED attempts 1",
+    "result": "PASS"
+  },
+  {
+    "n": 2,
+    "scenario": "Hub down, then back",
+    "evidence": "02-hub-down.txt",
+    "expected": "6x 201 RECEIVED; circuit-open signal; attempts unchanged while open with a request due; all ROUTED by themselves; one hub order each",
+    "observed": "intake 6/6 RECEIVED; attempts A [2, 1, 1, 1, 1, 1] B [2, 1, 1, 1, 1, 1], 5 due, ROUTED 6/6 in 27.5s; hub orders [1, 1, 1, 1, 1, 1]; circuit-open signal logged 16:39:32.972Z; sends between samples 0",
+    "result": "PASS"
+  },
+  {
+    "n": 3,
+    "scenario": "Same order submitted twice during a slow call",
+    "evidence": "03-duplicate-during-slow-call.txt",
+    "expected": "2nd: 200 same orderId while 1st held; one client order, one hub order",
+    "observed": "2nd HTTP 200 RECEIVED, same orderId True; 1st HTTP 201 ROUTED; client orders 1, hub orders 1",
+    "result": "PASS"
+  },
+  {
+    "n": 4,
+    "scenario": "Client app killed mid-call",
+    "evidence": "04-client-killed.txt",
+    "expected": "stored RECEIVED before the kill; hub has no order; ROUTED by itself after restart; one hub order",
+    "observed": "call unanswered at kill True (caller got no response: True); stored RECEIVED, outbox PENDING attempts 1; hub orders before client restart 0; after restart client ROUTED, hub orders 1, outbox CLOSED attempts 2",
+    "result": "PASS"
+  }
+]
