@@ -98,7 +98,7 @@ public final class RemoteRoutingGatewayRestAdapter implements RemoteRoutingGatew
                 req.originatingExternalOrderReference().value(),
                 req.currency(),
                 req.amount().doubleValue(),
-                req.valueDate() != null ? req.valueDate().toString() : null,
+                req.valueDate().toString(),
                 req.orderType().name(),
                 req.orderOperation().name(),
                 req.tenor() != null ? req.tenor().getCode() : null,

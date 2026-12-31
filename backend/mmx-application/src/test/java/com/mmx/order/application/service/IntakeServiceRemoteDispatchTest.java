@@ -139,8 +139,6 @@ class IntakeServiceRemoteDispatchTest {
                                 new HubInstitutionLink(LOC, "HSBC"),
                                 CGD,
                                 CounterpartyAccounts.of("CGD-HSBC-T", "CGD-HSBC-OC"))));
-        InMemoryClientEnablementRepository remoteEnablement = new InMemoryClientEnablementRepository();
-        remoteEnablement.save(CGD, new ClientEnablement("HSBC-01", "EUR", Set.of(Tenor._3M), Set.of()));
 
         subject = remoteSubject(orders);
     }

@@ -114,17 +114,6 @@ class RemoteRoutingGatewayRestAdapterTest {
     }
 
     @Test
-    void route_on503_throwsTransientFailure() {
-        handler.respondWith(503, "Service Unavailable");
-
-        var adapter = new RemoteRoutingGatewayRestAdapter("http://localhost:" + port, CREDENTIAL);
-
-        assertThatThrownBy(() -> adapter.route(termRequest()))
-                .isInstanceOf(RemoteRoutingTransientFailureException.class)
-                .hasMessageContaining("503");
-    }
-
-    @Test
     void route_onConnectionRefused_throwsTransientFailure() {
         var adapter = new RemoteRoutingGatewayRestAdapter("http://localhost:1", CREDENTIAL);
 

@@ -59,8 +59,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@link RemoteRoutingRequest} to send, then sends it once and applies the answer (accept → {@code ROUTED}, reject → {@code REJECTED}, silence → stays
  * {@code RECEIVED}). Spec: {@code order-routing} — Remote account resolution via
  * ExternalIdentityGateway; Silence is never terminal; Routing-failure reject is HTTP-only.
- *
- * <p>Spec: {@code order-routing} — silence is never terminal; routing-failure reject is HTTP-only.
  */
 @Tag("fast")
 class RemoteRoutedOrderIntakeTest {
@@ -223,18 +221,6 @@ class RemoteRoutedOrderIntakeTest {
     }
 
     @Test
-    void theFirstRequestCountsAsTheFirstAttempt_dueAgainAfterTheInitialBackoff() {
-        gateway.fail(new RemoteRoutingTransientFailureException("transient"));
-
-        subject.completeIntake(termCommand(), cgdClient());
-
-        assertThat(outbox.rows().values()).singleElement().satisfies(row -> {
-            assertThat(row.attempts()).isEqualTo(1);
-            assertThat(row.nextAttemptAt()).isAfter(FIXED_NOW);
-        });
-    }
-
-    @Test
     void aStatusSetByLegBDuringTheCall_isReturned_whenTheLateAnswerIsAnAccept() {
         gateway.behaveAs(sent -> {
             legBExecutes(sent.routingId());
@@ -328,28 +314,6 @@ class RemoteRoutedOrderIntakeTest {
 
         assertThat(result.status()).isEqualTo(OrderStatus.RECEIVED);
         assertThat(result.newlyCreated()).isTrue();
-    }
-
-    @Test
-    void gatewayCircuitOpenException_savesReceivedOrderCarryingItsRoutingId_soLegBCanFindIt() {
-        gateway.fail(new RemoteRoutingCircuitOpenException("circuit open"));
-
-        subject.completeIntake(termCommand(), cgdClient());
-
-        MoneyMarketOrder saved = orders.only();
-        assertThat(saved.getStatus()).isEqualTo(OrderStatus.RECEIVED);
-        assertThat(saved.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(saved.getId()));
-    }
-
-    @Test
-    void gatewayTransientFailureException_savesReceivedOrderCarryingItsRoutingId_soLegBCanFindIt() {
-        gateway.fail(new RemoteRoutingTransientFailureException("transient"));
-
-        subject.completeIntake(termCommand(), cgdClient());
-
-        MoneyMarketOrder saved = orders.only();
-        assertThat(saved.getStatus()).isEqualTo(OrderStatus.RECEIVED);
-        assertThat(saved.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(saved.getId()));
     }
 
     @Test

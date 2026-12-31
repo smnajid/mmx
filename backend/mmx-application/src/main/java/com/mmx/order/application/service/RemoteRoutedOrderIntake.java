@@ -13,12 +13,10 @@ import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.model.ClientEnablement;
-import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.Institution;
 import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.MoneyMarketOrder;
-import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.PortfolioNumber;
 import com.mmx.order.domain.model.RoutingId;
@@ -188,7 +186,7 @@ public final class RemoteRoutedOrderIntake {
                 command.minimumRate(),
                 command.tenor(),
                 command.noticePeriod(),
-                intakeSourceContractNumber(command),
+                IntakeService.intakeSourceContractNumber(command),
                 institutionCode,
                 counterparty,
                 clock.today());
@@ -206,12 +204,5 @@ public final class RemoteRoutedOrderIntake {
                     clock.now());
             return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
         });
-    }
-
-    private static ContractNumber intakeSourceContractNumber(ReceiveOrderCommand command) {
-        if (command.orderOperation() == OrderOperation.SUBSCRIPTION) {
-            return null;
-        }
-        return command.sourceContractNumber();
     }
 }

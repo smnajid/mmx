@@ -112,26 +112,7 @@ class AcceptRoutedHubOrderIdempotencyTest {
         when(clock.today()).thenReturn(TODAY);
         when(clock.now()).thenReturn(FIXED_NOW);
 
-        MoneyMarketOrder existing =
-                MoneyMarketOrder.createHubSideFromRouting(
-                        new com.mmx.order.domain.model.RoutedHubOrderDraft(
-                                HUB_LE,
-                                new PortfolioNumber("LOC-EUR-001"),
-                                INSTITUTION_CODE,
-                                "BankCo International",
-                                CURRENCY,
-                                new BigDecimal("1000000.00"),
-                                TODAY.plusDays(5),
-                                OrderType.TERM,
-                                OrderOperation.SUBSCRIPTION,
-                                Tenor._3M,
-                                null,
-                                new BigDecimal("3.25"),
-                                null,
-                                ROUTING_ID,
-                                CLIENT_LE,
-                                new ExternalOrderReference("CGD-PM-1")),
-                        TODAY);
+        MoneyMarketOrder existing = hubOrder();
         // The persistence adapter translates the DB unique-violation into this domain exception.
         when(orderRepository.save(any())).thenThrow(new DuplicateRoutedHubOrderException("collision"));
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))

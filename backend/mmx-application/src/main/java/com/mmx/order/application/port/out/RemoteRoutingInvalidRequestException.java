@@ -12,8 +12,4 @@ public final class RemoteRoutingInvalidRequestException extends RemoteRoutingTra
     public RemoteRoutingInvalidRequestException(String message) {
         super(message);
     }
-
-    public RemoteRoutingInvalidRequestException(String message, Throwable cause) {
-        super(message, cause);
-    }
 }

@@ -301,7 +301,7 @@ public final class IntakeService implements IntakeUseCase {
                 openPosition);
     }
 
-    private static ContractNumber intakeSourceContractNumber(ReceiveOrderCommand command) {
+    static ContractNumber intakeSourceContractNumber(ReceiveOrderCommand command) {
         if (command.orderOperation() == OrderOperation.SUBSCRIPTION) {
             return null;
         }
