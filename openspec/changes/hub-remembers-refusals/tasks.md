@@ -51,22 +51,22 @@ Where a test is first red only because something does not compile, also show tha
 
 ## 4. Bootstrap: migration, wiring and behaviour on PostgreSQL (backend)
 
-- [ ] 4.1 **[bootstrap]** Write failing `RoutedOrderDecisionIntegrationTest` (`integration`, `mmx.cross-org.role=hub`, set up like `CrossOrgHubDeploymentIntegrationTest`, with its own institution or grant so that the two classes do not disturb each other). Command: `mvn test -pl mmx-bootstrap -am -Dtest=RoutedOrderDecisionIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases, over HTTP unless stated:
+- [x] 4.1 **[bootstrap]** Write failing `RoutedOrderDecisionIntegrationTest` (`integration`, `mmx.cross-org.role=hub`, set up like `CrossOrgHubDeploymentIntegrationTest`, with its own institution or grant so that the two classes do not disturb each other). Command: `mvn test -pl mmx-bootstrap -am -Dtest=RoutedOrderDecisionIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases, over HTTP unless stated:
   - a request refused for its grant, repeated after the grant is corrected, gets `422` with the same reason; no hub-side order and no outbox row exist
   - a refusal recorded in an open transaction makes a valid request for the same routing id wait; after the commit that request gets `422` with the recorded reason, and no order exists
   - the same set-up with a rollback: the waiting request gets `200`, and one order exists
   - several simultaneous valid requests for one routing id all get `200`; one order and one `ACCEPTED` outbox row exist
   - yesterday's value date gets `422` and today's gets `200`, both computed from the application's `Clock`; a request with a passed value date gets `200` when its hub-side order already exists
   - recording a decision without a transaction fails (direct call)
-- [ ] 4.2 **[adapter-out-persistence, bootstrap]** Add `V30__routed_order_decision.sql` (confirm that 30 is still free), the entity, the Spring Data repository with the native `INSERT … ON CONFLICT DO NOTHING`, and `JpaRoutedOrderDecisions` (`Propagation.MANDATORY`). Wire it for `role=hub` in `CrossOrgRoutingModuleConfiguration`, until green. `TransactionalAcceptRoutedHubOrderUseCase` stays as it is
-- [ ] 4.3 **[bootstrap]** Write failing cases in `RemoteIntakeLegAIntegrationTest`. Command: `mvn test -pl mmx-bootstrap -am -Dtest=RemoteIntakeLegAIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
+- [x] 4.2 **[adapter-out-persistence, bootstrap]** Add `V30__routed_order_decision.sql` (confirm that 30 is still free), the entity, the Spring Data repository with the native `INSERT … ON CONFLICT DO NOTHING`, and `JpaRoutedOrderDecisions` (`Propagation.MANDATORY`). Wire it for `role=hub` in `CrossOrgRoutingModuleConfiguration`, until green. `TransactionalAcceptRoutedHubOrderUseCase` stays as it is
+- [x] 4.3 **[bootstrap]** Write failing cases in `RemoteIntakeLegAIntegrationTest`. Command: `mvn test -pl mmx-bootstrap -am -Dtest=RemoteIntakeLegAIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
   - while an open transaction holds a refused, uncommitted order, Leg B `ACCEPTED` for it waits; after the commit the order is still `REJECTED` with the hub's reason and `ROUTING_FAILURE`
   - after a refusal, the same `externalOrderReference` returns `200`, `REJECTED` and the same id, and the stub hub receives nothing more; a new reference sends a request with another routing id and becomes `ROUTED`
 
   The second case describes what intake already does, so it passes at once; show that it can fail
-- [ ] 4.4 **[bootstrap]** Pass `UnitOfWork` and `OperationalSignalPort` to `applyRemoteOrderOutcomeUseCase` in `CrossOrgRoutingModuleConfiguration`, until green
-- [ ] 4.5 **[bootstrap]** Confirm the architecture rules and test tags: `mvn test -pl mmx-bootstrap -am -Dtest='HexagonalArchitectureTest,TestCategoryTaggingTest' -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 4.6 **[application]** Run `scripts/mutation-changed.py` from the repository root; no mutant survives on a changed line
+- [x] 4.4 **[bootstrap]** Pass `UnitOfWork` and `OperationalSignalPort` to `applyRemoteOrderOutcomeUseCase` in `CrossOrgRoutingModuleConfiguration`, until green
+- [x] 4.5 **[bootstrap]** Confirm the architecture rules and test tags: `mvn test -pl mmx-bootstrap -am -Dtest='HexagonalArchitectureTest,TestCategoryTaggingTest' -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] 4.6 **[application]** Run `scripts/mutation-changed.py` from the repository root; no mutant survives on a changed line
 
 ## 5. Docs (docs-keeper)
 
