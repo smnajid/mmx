@@ -16,7 +16,7 @@ Where a test is first red only because something does not compile, also show tha
 
 ## 2. Hub: one decision per routed order, and the value date (backend)
 
-- [ ] 2.1 **[application]** Write failing cases in `AcceptRoutedHubOrderUseCaseTest` and `AcceptRoutedHubOrderIdempotencyTest`, with an in-memory fake of the new out-port in `support/`. Command: `mvn test -pl mmx-application -am -Dtest='AcceptRoutedHubOrderUseCaseTest,AcceptRoutedHubOrderIdempotencyTest' -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
+- [x] 2.1 **[application]** Write failing cases in `AcceptRoutedHubOrderUseCaseTest` and `AcceptRoutedHubOrderIdempotencyTest`, with an in-memory fake of the new out-port in `support/`. Command: `mvn test -pl mmx-application -am -Dtest='AcceptRoutedHubOrderUseCaseTest,AcceptRoutedHubOrderIdempotencyTest' -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
   - each refusal (unknown institution, closed to new business, missing hub counterparty account, grant) is recorded with its reason, and saves no order and schedules no outcome
   - a refused request that would now be accepted gets the original refusal and reason
   - an accept is recorded before the order is saved
@@ -26,28 +26,28 @@ Where a test is first red only because something does not compile, also show tha
   - a repeat of an existing hub-side order is accepted, with no decision recorded
 
   The last case replaces `legARetry_uniqueViolationCollision_resolvesToExistingHubOrder_returnsSameAccept`, whose behaviour goes away: a `DuplicateRoutedHubOrderException` from `save` now reaches the caller
-- [ ] 2.2 **[application]** Add the `RoutedOrderDecisions` out-port (`port/out`, one method, `recordUnlessDecided`) and use it in `AcceptRoutedHubOrderService`. Remove the collision catch and correct the class javadoc, until green
-- [ ] 2.3 **[application]** Write failing value date cases in the same two classes, with the command of 2.1:
+- [x] 2.2 **[application]** Add the `RoutedOrderDecisions` out-port (`port/out`, one method, `recordUnlessDecided`) and use it in `AcceptRoutedHubOrderService`. Remove the collision catch and correct the class javadoc, until green
+- [x] 2.3 **[application]** Write failing value date cases in the same two classes, with the command of 2.1:
   - the day before `clock.today()` is refused with a reason that names the date, and the refusal is recorded
   - today is accepted
   - a Redemption with a passed value date is refused
   - a repeat of an accepted order is accepted after its value date
   - a repeat of a refusal keeps its first reason after the value date
-- [ ] 2.4 **[application]** Add the value date check as the first step of the evaluation in `AcceptRoutedHubOrderService`, until green. `mmx-domain` does not change
+- [x] 2.4 **[application]** Add the value date check as the first step of the evaluation in `AcceptRoutedHubOrderService`, until green. `mmx-domain` does not change
 
 ## 3. Client: Leg B under a row lock (backend)
 
-- [ ] 3.1 **[adapter-out-persistence]** Write failing cases in `JpaOrderRepositoryClientOrderTest` (`integration`) for `findRoutedClientOrderByRoutingIdForUpdate`: it waits for a concurrent writer and returns the status committed last; it does not return a hub-side order with the same routing id; it is empty for an unknown routing id. Command: `mvn test -pl mmx-adapter-out-persistence -am -Dtest=JpaOrderRepositoryClientOrderTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 3.2 **[application, adapter-out-persistence]** Add the method to `OrderRepository` (`port/out`), `SpringDataOrderRepository` (`PESSIMISTIC_WRITE`), `JpaOrderRepository` and the in-memory fake, until green. Keep the unlocked method for local pairs
-- [ ] 3.3 **[application]** Write failing cases in `ApplyRemoteOrderOutcomeUseCaseTest`. Command: `mvn test -pl mmx-application -am -Dtest=ApplyRemoteOrderOutcomeUseCaseTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
+- [x] 3.1 **[adapter-out-persistence]** Write failing cases in `JpaOrderRepositoryClientOrderTest` (`integration`) for `findRoutedClientOrderByRoutingIdForUpdate`: it waits for a concurrent writer and returns the status committed last; it does not return a hub-side order with the same routing id; it is empty for an unknown routing id. Command: `mvn test -pl mmx-adapter-out-persistence -am -Dtest=JpaOrderRepositoryClientOrderTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] 3.2 **[application, adapter-out-persistence]** Add the method to `OrderRepository` (`port/out`), `SpringDataOrderRepository` (`PESSIMISTIC_WRITE`), `JpaOrderRepository` and the in-memory fake, until green. Keep the unlocked method for local pairs
+- [x] 3.3 **[application]** Write failing cases in `ApplyRemoteOrderOutcomeUseCaseTest`. Command: `mvn test -pl mmx-application -am -Dtest=ApplyRemoteOrderOutcomeUseCaseTest -Dsurefire.failIfNoSpecifiedTests=false`. Cases:
   - the locked read and the save happen inside one unit of work, and the unlocked read is not used
   - `ACCEPTED` on an order `REJECTED` with `ROUTING_FAILURE`, or with no origin, changes nothing and emits the signal once
   - `ACCEPTED` on an order `REJECTED` with `TRADER`, and on `ROUTED`, `EXECUTED` and `CANCELLED`, changes nothing and emits no signal
   - `EXECUTED` and `CANCELLED` on an order `REJECTED` with `ROUTING_FAILURE` raise `RoutedOrderPairIntegrityException` and save nothing
   - `REJECTED` on that order keeps its reason and origin
-- [ ] 3.4 **[application]** Give `ApplyRemoteOrderOutcomeService` the `UnitOfWork` and `OperationalSignalPort` ports, and add `emitAcceptedForRefusedOrder` to `OperationalSignalPort`, until green. `RemoteRoutingGatewayCircuitTest` implements the port with a lambda; replace that with a small recording class and leave its assertions alone
-- [ ] 3.5 **[adapter-out-integration]** Write failing `LoggingOperationalSignalAdapterTest` (`fast`): the new signal logs exactly one WARN line with the routing id and the LegalEntity. Command: `mvn test -pl mmx-adapter-out-integration -am -Dtest=LoggingOperationalSignalAdapterTest -Dsurefire.failIfNoSpecifiedTests=false`
-- [ ] 3.6 **[adapter-out-integration]** Implement the signal in `LoggingOperationalSignalAdapter`, until green
+- [x] 3.4 **[application]** Give `ApplyRemoteOrderOutcomeService` the `UnitOfWork` and `OperationalSignalPort` ports, and add `emitAcceptedForRefusedOrder` to `OperationalSignalPort`, until green. `RemoteRoutingGatewayCircuitTest` implements the port with a lambda; replace that with a small recording class and leave its assertions alone
+- [x] 3.5 **[adapter-out-integration]** Write failing `LoggingOperationalSignalAdapterTest` (`fast`): the new signal logs exactly one WARN line with the routing id and the LegalEntity. Command: `mvn test -pl mmx-adapter-out-integration -am -Dtest=LoggingOperationalSignalAdapterTest -Dsurefire.failIfNoSpecifiedTests=false`
+- [x] 3.6 **[adapter-out-integration]** Implement the signal in `LoggingOperationalSignalAdapter`, until green
 
 ## 4. Bootstrap: migration, wiring and behaviour on PostgreSQL (backend)
 

@@ -8,6 +8,7 @@ import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
+import com.mmx.order.application.support.InMemoryRoutedOrderDecisions;
 import com.mmx.order.domain.exception.CrossOrgMembershipException;
 import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.CounterpartyAccounts;
@@ -34,6 +35,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -82,6 +85,8 @@ class AcceptRoutedHubOrderUseCaseTest {
     @Mock
     Clock clock;
 
+    private final InMemoryRoutedOrderDecisions decisions = new InMemoryRoutedOrderDecisions();
+
     AcceptRoutedHubOrderService subject;
 
     @BeforeEach
@@ -93,9 +98,12 @@ class AcceptRoutedHubOrderUseCaseTest {
                         delegatedGrantRepository,
                         institutionRepository,
                         orderRepository,
+                        decisions,
                         routingOutcomeOutbox,
                         clock);
         lenient().when(membershipPort.isRemoteTradingClientOfThisHub(CLIENT_LE)).thenReturn(true);
+        lenient().when(clock.today()).thenReturn(TODAY);
+        lenient().when(clock.now()).thenReturn(FIXED_NOW);
     }
 
     @Test
@@ -142,7 +150,8 @@ class AcceptRoutedHubOrderUseCaseTest {
 
         RemoteRoutingResponse response = subject.accept(termRequest(Tenor._3M), CLIENT_LE);
 
-        assertThat(response.isRejected()).isTrue();
+        assertThat(response.asReject().reason()).startsWith("Delegated grant validation failed");
+        assertThat(decisions.recorded()).containsExactly(response);
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
     }
@@ -196,6 +205,7 @@ class AcceptRoutedHubOrderUseCaseTest {
         assertThatThrownBy(() -> subject.accept(termRequest(Tenor._3M), CLIENT_LE))
                 .isInstanceOf(CrossOrgMembershipException.class);
 
+        assertThat(decisions.recorded()).isEmpty();
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
     }
@@ -239,6 +249,7 @@ class AcceptRoutedHubOrderUseCaseTest {
 
         assertThat(response.isRejected()).isTrue();
         assertThat(((RemoteRoutingResponse.Reject) response).reason()).contains("Unknown institution");
+        assertThat(decisions.recorded()).containsExactly(response);
         verify(orderRepository, never()).save(any());
     }
 
@@ -263,6 +274,7 @@ class AcceptRoutedHubOrderUseCaseTest {
 
         assertThat(response.isRejected()).isTrue();
         assertThat(((RemoteRoutingResponse.Reject) response).reason()).contains("closed to new business");
+        assertThat(decisions.recorded()).containsExactly(response);
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
     }
@@ -275,6 +287,7 @@ class AcceptRoutedHubOrderUseCaseTest {
 
         assertThat(response.isRejected()).isTrue();
         assertThat(((RemoteRoutingResponse.Reject) response).reason()).contains("OnCall counterparty account");
+        assertThat(decisions.recorded()).containsExactly(response);
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
     }
@@ -295,6 +308,80 @@ class AcceptRoutedHubOrderUseCaseTest {
         verify(orderRepository).save(captor.capture());
         assertThat(captor.getValue().getClientCounterpartyAccount()).isEqualTo("CGD-CLIENT-ACC");
         assertThat(captor.getValue().getCounterparty()).isEqualTo(INSTITUTION_DISPLAY);
+    }
+
+    @Test
+    void anAcceptIsRecordedBeforeTheOrderIsSaved() {
+        stubInstitution();
+        stubGrant(
+                new DelegatedInstitutionGrant(
+                        INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true));
+        List<RemoteRoutingResponse> recordedAtSave = new ArrayList<>();
+        when(orderRepository.save(any())).then(invocation -> {
+            recordedAtSave.addAll(decisions.recorded());
+            return invocation.getArgument(0);
+        });
+
+        RemoteRoutingResponse response = subject.accept(termRequest(Tenor._3M), CLIENT_LE);
+
+        assertThat(recordedAtSave).containsExactly(response);
+    }
+
+    @Test
+    void aValueDateOfYesterday_isRefused_namingTheDate_andRecorded() {
+        lenientStubAcceptableTermRequest();
+
+        RemoteRoutingResponse response = subject.accept(withValueDate(termRequest(Tenor._3M), TODAY.minusDays(1)), CLIENT_LE);
+
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Reject("Value date 2026-04-30 has passed"));
+        assertThat(decisions.recorded()).containsExactly(response);
+        verify(orderRepository, never()).save(any());
+        verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
+    }
+
+    @Test
+    void aValueDateOfToday_isAccepted() {
+        lenientStubAcceptableTermRequest();
+        when(orderRepository.save(any())).then(returnsFirstArg());
+
+        RemoteRoutingResponse response = subject.accept(withValueDate(termRequest(Tenor._3M), TODAY), CLIENT_LE);
+
+        assertThat(response.isAccepted()).isTrue();
+        verify(orderRepository).save(any());
+    }
+
+    @Test
+    void aRedemptionWithAPassedValueDate_isRefused() {
+        lenient().when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
+                .thenReturn(Optional.of(hubInstitution(true, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"))));
+        lenient().when(delegatedGrantRepository.findByKey(grantKey()))
+                .thenReturn(Optional.of(new DelegatedInstitutionGrant(
+                        INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(), Set.of(NoticePeriod._24H), true)));
+        lenient().when(orderRepository.save(any())).then(returnsFirstArg());
+
+        RemoteRoutingResponse response = subject.accept(
+                withValueDate(onCallRequest(NoticePeriod._24H, OrderOperation.REDEMPTION), TODAY.minusDays(1)),
+                CLIENT_LE);
+
+        assertThat(response.isRejected()).isTrue();
+        verify(orderRepository, never()).save(any());
+    }
+
+    /** Lenient: a request refused for its value date needs neither the institution nor the grant. */
+    private void lenientStubAcceptableTermRequest() {
+        lenient().when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
+                .thenReturn(Optional.of(hubInstitution(true, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"))));
+        lenient().when(delegatedGrantRepository.findByKey(grantKey()))
+                .thenReturn(Optional.of(new DelegatedInstitutionGrant(
+                        INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true)));
+    }
+
+    private static RemoteRoutingRequest withValueDate(RemoteRoutingRequest r, LocalDate valueDate) {
+        return new RemoteRoutingRequest(
+                r.originatingLegalEntityCode(), r.routingId(), r.portfolioNumber(), r.institutionCode(),
+                r.originatingExternalOrderReference(), r.currency(), r.amount(), valueDate, r.orderType(),
+                r.orderOperation(), r.tenor(), r.noticePeriod(), r.minimumRate(), r.sourceContractNumber(),
+                r.clientCounterpartyAccount());
     }
 
     private void stubInstitution() {

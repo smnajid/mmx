@@ -24,6 +24,11 @@ public interface SpringDataOrderRepository extends JpaRepository<OrderEntity, UU
     @Query("SELECT o FROM OrderEntity o WHERE o.id = :id")
     Optional<OrderEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    /** As {@link #findByIdForUpdate}, for the client-side order (no originating LegalEntity) of a routed pair. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM OrderEntity o WHERE o.routingId = :routingId AND o.originatingLegalEntityCode IS NULL")
+    Optional<OrderEntity> findClientOrderByRoutingIdForUpdate(@Param("routingId") UUID routingId);
+
     Optional<OrderEntity> findByExternalOrderReference(String externalOrderReference);
 
     Optional<OrderEntity> findByLegalEntityCodeAndExternalOrderReference(

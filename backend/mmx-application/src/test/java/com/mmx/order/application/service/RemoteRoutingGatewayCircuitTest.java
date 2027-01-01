@@ -1,5 +1,6 @@
 package com.mmx.order.application.service;
 
+import com.mmx.order.application.port.in.RemoteOrderOutcome;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.OperationalSignalPort;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitOpenException;
@@ -56,11 +57,23 @@ class RemoteRoutingGatewayCircuitTest {
     private Instant now = T0;
     private final Clock clock = () -> now;
     private final List<Signal> signals = new ArrayList<>();
-    private final OperationalSignalPort signalPort =
-            (request, consecutiveFailures, openedAt) -> signals.add(new Signal(consecutiveFailures, openedAt));
+    private final OperationalSignalPort signalPort = new RecordingSignalPort();
     private final ScriptedHub hub = new ScriptedHub();
 
     private record Signal(int consecutiveFailures, Instant openedAt) {}
+
+    private final class RecordingSignalPort implements OperationalSignalPort {
+        @Override
+        public void emitRemoteRoutingCircuitOpen(
+                RemoteRoutingRequest request, int consecutiveFailures, Instant openedAt) {
+            signals.add(new Signal(consecutiveFailures, openedAt));
+        }
+
+        @Override
+        public void emitAcceptedForRefusedOrder(RemoteOrderOutcome.Accepted outcome) {
+            throw new AssertionError("the gateway does not see leg-B outcomes");
+        }
+    }
 
     @Test
     void oneCallSendsOneRequest_andPassesTheFailureOn() {

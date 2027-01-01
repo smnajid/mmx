@@ -60,7 +60,7 @@ public final class InMemoryOrderRepository implements OrderRepository {
         orders.remove(id);
     }
 
-    /** Ids read with {@link #findByIdForUpdate}, in order. */
+    /** Ids read under a lock, in order. */
     public List<UUID> lockedReads() {
         return lockedReads;
     }
@@ -102,6 +102,14 @@ public final class InMemoryOrderRepository implements OrderRepository {
                         && o.getExternalOrderReference().equals(reference))
                 .findFirst()
                 .map(InMemoryOrderRepository::copy);
+    }
+
+    @Override
+    public Optional<MoneyMarketOrder> findRoutedClientOrderByRoutingIdForUpdate(RoutingId routingId) {
+        return orders.values().stream()
+                .filter(o -> routingId.equals(o.getRoutingId()) && o.getOriginatingLegalEntityCode() == null)
+                .findFirst()
+                .flatMap(o -> findByIdForUpdate(o.getId()));
     }
 
     private static MoneyMarketOrder copy(MoneyMarketOrder o) {

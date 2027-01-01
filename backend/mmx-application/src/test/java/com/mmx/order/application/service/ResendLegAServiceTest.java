@@ -1,7 +1,9 @@
 package com.mmx.order.application.service;
 
 import com.mmx.order.application.command.ReceiveOrderCommand;
+import com.mmx.order.application.port.in.RemoteOrderOutcome;
 import com.mmx.order.application.port.out.Clock;
+import com.mmx.order.application.port.out.OperationalSignalPort;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitOpenException;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitPolicy;
 import com.mmx.order.application.port.out.RemoteRoutingGateway;
@@ -44,6 +46,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -241,7 +244,7 @@ class ResendLegAServiceTest {
         RoutingId routingId = gateway.requests().getFirst().routingId();
         timeForTheNextAttempt();
         ResilientRemoteRoutingGateway circuit = new ResilientRemoteRoutingGateway(
-                gateway, clock, (request, failures, openedAt) -> {}, new RemoteRoutingCircuitPolicy(1, RECOVERY));
+                gateway, clock, onCircuitOpen(openedAt -> {}), new RemoteRoutingCircuitPolicy(1, RECOVERY));
         relay(circuit).resendDue(20);
 
         assertThat(gateway.requests()).hasSize(2);
@@ -342,8 +345,23 @@ class ResendLegAServiceTest {
         return relay(new ResilientRemoteRoutingGateway(
                 gateway,
                 clock,
-                (request, consecutiveFailures, openedAt) -> openings.add(openedAt),
+                onCircuitOpen(openings::add),
                 new RemoteRoutingCircuitPolicy(5, RECOVERY)));
+    }
+
+    private static OperationalSignalPort onCircuitOpen(Consumer<Instant> opened) {
+        return new OperationalSignalPort() {
+            @Override
+            public void emitRemoteRoutingCircuitOpen(
+                    RemoteRoutingRequest request, int consecutiveFailures, Instant openedAt) {
+                opened.accept(openedAt);
+            }
+
+            @Override
+            public void emitAcceptedForRefusedOrder(RemoteOrderOutcome.Accepted outcome) {
+                throw new AssertionError("no leg-B outcome is expected here");
+            }
+        };
     }
 
     private ResendLegAService relay(RemoteRoutingGateway circuit) {

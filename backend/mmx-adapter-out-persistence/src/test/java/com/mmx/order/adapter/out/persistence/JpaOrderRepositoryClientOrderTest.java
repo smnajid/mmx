@@ -10,6 +10,7 @@ import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.PortfolioNumber;
+import com.mmx.order.domain.model.RoutedHubOrderDraft;
 import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.Tenor;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +27,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -157,6 +160,80 @@ class JpaOrderRepositoryClientOrderTest {
             commit.countDown();
             reader.shutdownNow();
         }
+    }
+
+    @Test
+    void findRoutedClientOrderByRoutingIdForUpdate_waitsForAConcurrentWriter_andReturnsTheStatusCommittedLast()
+            throws Exception {
+        MoneyMarketOrder order = clientOrder("PM-LOCK-3", PAR);
+        RoutingId routingId = RoutingId.fromClientOrderId(order.getId());
+        order.assignRoutingId(routingId);
+        repository.saveNewClientOrder(order);
+        CountDownLatch written = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        Future<?> writer = otherTransaction.submit(() -> transaction.executeWithoutResult(status -> {
+            MoneyMarketOrder mine = repository.findByIdForUpdate(order.getId()).orElseThrow();
+            mine.propagateCancelFromHub(Instant.now());
+            repository.save(mine);
+            springDataRepository.flush();
+            written.countDown();
+            await(commit);
+        }));
+        await(written);
+
+        ExecutorService reader = Executors.newSingleThreadExecutor();
+        try {
+            Future<OrderStatus> read = reader.submit(() -> transaction.execute(status ->
+                    repository.findRoutedClientOrderByRoutingIdForUpdate(routingId).orElseThrow().getStatus()));
+            assertThatThrownBy(() -> read.get(STILL_BLOCKED_AFTER_MS, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(TimeoutException.class);
+            commit.countDown();
+
+            assertThat(read.get(5, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+            writer.get(5, TimeUnit.SECONDS);
+        } finally {
+            commit.countDown();
+            reader.shutdownNow();
+        }
+    }
+
+    @Test
+    void findRoutedClientOrderByRoutingIdForUpdate_doesNotReturnTheHubSideOrderOfThatRoutingId() {
+        RoutingId routingId = RoutingId.fromClientOrderId(UUID.randomUUID());
+        repository.save(MoneyMarketOrder.createHubSideFromRouting(
+                new RoutedHubOrderDraft(
+                        new LegalEntityCode("LOC"),
+                        new PortfolioNumber("PF-001"),
+                        "BNPPAR",
+                        "BNP",
+                        "EUR",
+                        new BigDecimal("1000000.00"),
+                        TODAY.plusDays(2),
+                        OrderType.TERM,
+                        OrderOperation.SUBSCRIPTION,
+                        Tenor._3M,
+                        null,
+                        new BigDecimal("3.25"),
+                        null,
+                        routingId,
+                        PAR,
+                        new ExternalOrderReference("PM-HUB-1")),
+                TODAY));
+
+        assertThat(lockedClientRead(routingId)).isEmpty();
+    }
+
+    @Test
+    void findRoutedClientOrderByRoutingIdForUpdate_isEmptyForAnUnknownRoutingId() {
+        MoneyMarketOrder other = clientOrder("PM-OTHER-1", PAR);
+        other.assignRoutingId(RoutingId.fromClientOrderId(other.getId()));
+        repository.saveNewClientOrder(other);
+
+        assertThat(lockedClientRead(RoutingId.fromClientOrderId(UUID.randomUUID()))).isEmpty();
+    }
+
+    private Optional<MoneyMarketOrder> lockedClientRead(RoutingId routingId) {
+        return transaction.execute(status -> repository.findRoutedClientOrderByRoutingIdForUpdate(routingId));
     }
 
     private static void await(CountDownLatch latch) {

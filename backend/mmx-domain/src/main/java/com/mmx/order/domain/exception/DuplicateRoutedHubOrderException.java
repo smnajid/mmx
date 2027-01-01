@@ -5,11 +5,11 @@ package com.mmx.order.domain.exception;
  * the partial unique index {@code uq_money_market_order_routing_hub_pair} on
  * {@code (originating_legal_entity_code, routing_id) WHERE originating_legal_entity_code IS NOT NULL}.
  *
- * <p>Spec: {@code order-routing} — cross-boundary correlation and idempotency. A leg-A retry that
- * races past the cheap pre-read is caught here; {@code AcceptRoutedHubOrderService} catches this,
- * resolves to the already-persisted hub-side order, and returns the same accept idempotently. The
- * persistence adapter translates the DB unique-violation into this domain exception (the application
- * layer is framework-free and never sees a {@code DataIntegrityViolationException}).
+ * <p>Spec: {@code order-routing} — cross-boundary correlation and idempotency. The index is a last
+ * safeguard behind the hub's one decision per routed order: nothing catches this, so the request gets no
+ * answer and the client deployment resends it. The persistence adapter translates the DB unique-violation
+ * into this domain exception (the application layer is framework-free and never sees a
+ * {@code DataIntegrityViolationException}).
  */
 public final class DuplicateRoutedHubOrderException extends RuntimeException {
 

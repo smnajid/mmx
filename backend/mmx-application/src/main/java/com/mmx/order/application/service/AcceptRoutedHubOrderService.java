@@ -8,9 +8,9 @@ import com.mmx.order.application.port.out.InstitutionRepository;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
+import com.mmx.order.application.port.out.RoutedOrderDecisions;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
 import com.mmx.order.domain.exception.CrossOrgMembershipException;
-import com.mmx.order.domain.exception.DuplicateRoutedHubOrderException;
 import com.mmx.order.domain.model.DelegatedGrantKey;
 import com.mmx.order.domain.model.DelegatedInstitutionGrant;
 import com.mmx.order.domain.model.Institution;
@@ -31,10 +31,14 @@ import java.util.Optional;
  * needs the grant to exist (in any state). Every operation needs the hub institution's counterparty account for
  * the OrderType. On success creates the hub-side order in {@code RECEIVED}, storing the client counterparty
  * account snapshot read-only, and commits a leg-B {@code ACCEPTED} outbox row in the same transaction; on a
- * validation failure rejects, creating no order and emitting no event. Cross-boundary idempotency: a leg-A retry is
- * answered from a read of the already-persisted hub-side order; one that races past that read and collides with the
- * partial unique index is resolved the same way (the caller's transaction is then rollback-only, so the response is
- * not delivered and the client retries into the read).
+ * validation failure rejects, creating no order and emitting no event.
+ *
+ * <p>A value date before the hub's current date refuses every operation.
+ *
+ * <p>One decision per routed order: a repeat of an accepted request is answered from a read of the hub-side order.
+ * Any other request is evaluated and its accept or refusal is recorded before anything else is written; when a
+ * decision already stands, that one is the answer. The caller's transaction covers the decision, the order and the
+ * outbox row.
  *
  * <p>Spec: {@code order-routing} — remote routed order intake at the hub.
  */
@@ -45,6 +49,7 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
     private final DelegatedGrantRepository delegatedGrantRepository;
     private final InstitutionRepository institutionRepository;
     private final OrderRepository orderRepository;
+    private final RoutedOrderDecisions routedOrderDecisions;
     private final RoutingOutcomeOutbox routingOutcomeOutbox;
     private final Clock clock;
 
@@ -54,6 +59,7 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
             DelegatedGrantRepository delegatedGrantRepository,
             InstitutionRepository institutionRepository,
             OrderRepository orderRepository,
+            RoutedOrderDecisions routedOrderDecisions,
             RoutingOutcomeOutbox routingOutcomeOutbox,
             Clock clock) {
         this.hubLegalEntityCode = Objects.requireNonNull(hubLegalEntityCode, "hubLegalEntityCode");
@@ -61,6 +67,7 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
         this.delegatedGrantRepository = Objects.requireNonNull(delegatedGrantRepository, "delegatedGrantRepository");
         this.institutionRepository = Objects.requireNonNull(institutionRepository, "institutionRepository");
         this.orderRepository = Objects.requireNonNull(orderRepository, "orderRepository");
+        this.routedOrderDecisions = Objects.requireNonNull(routedOrderDecisions, "routedOrderDecisions");
         this.routingOutcomeOutbox = Objects.requireNonNull(routingOutcomeOutbox, "routingOutcomeOutbox");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
@@ -75,9 +82,8 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
             throw new CrossOrgMembershipException(provenOriginatingLegalEntityCode);
         }
 
-        // A retry of an already-accepted order is answered from a read, before any validation: provoking the
-        // unique-index collision would mark the caller's transaction rollback-only (and a later grant change
-        // must not turn an order the hub already holds into a rejection).
+        // Before any validation: a later reference data change must not turn an order the hub already holds into a
+        // refusal. This also answers for orders accepted before decisions were recorded.
         if (orderRepository
                 .findHubOrderByOriginatingAndRoutingId(provenOriginatingLegalEntityCode, request.routingId())
                 .isPresent()) {
@@ -89,33 +95,49 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
                 institutionRepository
                         .findByInstitutionCode(request.institutionCode())
                         .filter(i -> !i.isOnboarded() && hubLegalEntityCode.equals(i.getOwningLegalEntityCode()));
+        Instant now = clock.now();
+        RemoteRoutingResponse decision =
+                refusal(request, provenOriginatingLegalEntityCode, institution)
+                        .<RemoteRoutingResponse>map(RemoteRoutingResponse.Reject::new)
+                        .orElseGet(() -> new RemoteRoutingResponse.Accept(now));
+
+        // Recorded before the order is saved: two accepts would otherwise collide on the order's unique index,
+        // which leaves the transaction rollback-only and the loser without an answer.
+        Optional<RemoteRoutingResponse> standing =
+                routedOrderDecisions.recordUnlessDecided(
+                        provenOriginatingLegalEntityCode, request.routingId(), decision, now);
+        if (standing.isPresent()) {
+            return standing.get();
+        }
+        if (decision.isAccepted()) {
+            MoneyMarketOrder saved = orderRepository.save(
+                    MoneyMarketOrder.createHubSideFromRouting(
+                            toDraft(request, provenOriginatingLegalEntityCode, institution.orElseThrow().getDisplayName()),
+                            clock.today()));
+            routingOutcomeOutbox.scheduleAccepted(saved, now);
+        }
+        return decision;
+    }
+
+    /** Why the request is refused, or empty when it is accepted. */
+    private Optional<String> refusal(
+            RemoteRoutingRequest request, LegalEntityCode client, Optional<Institution> institution) {
+        if (request.valueDate().isBefore(clock.today())) {
+            return Optional.of("Value date " + request.valueDate() + " has passed");
+        }
         if (institution.isEmpty()) {
-            return reject("Unknown institution: " + request.institutionCode());
+            return Optional.of("Unknown institution: " + request.institutionCode());
         }
         Optional<String> refusal =
                 OrderAgainstInstitutionPolicy.refusal(institution.get(), request.orderOperation(), request.orderType());
         if (refusal.isPresent()) {
-            return reject(refusal.get());
+            return refusal;
         }
-        if (!isPermittedByGrant(request, provenOriginatingLegalEntityCode)) {
-            return reject("Delegated grant validation failed for ("
-                    + request.institutionCode() + ", " + provenOriginatingLegalEntityCode + ", " + request.currency() + ")");
+        if (!isPermittedByGrant(request, client)) {
+            return Optional.of("Delegated grant validation failed for ("
+                    + request.institutionCode() + ", " + client + ", " + request.currency() + ")");
         }
-
-        MoneyMarketOrder hubOrder =
-                MoneyMarketOrder.createHubSideFromRouting(
-                        toDraft(request, provenOriginatingLegalEntityCode, institution.get().getDisplayName()),
-                        clock.today());
-        Instant now = clock.now();
-        try {
-            MoneyMarketOrder saved = orderRepository.save(hubOrder);
-            routingOutcomeOutbox.scheduleAccepted(saved, now);
-        } catch (DuplicateRoutedHubOrderException collision) {
-            orderRepository
-                    .findHubOrderByOriginatingAndRoutingId(provenOriginatingLegalEntityCode, request.routingId())
-                    .orElseThrow(() -> collision);
-        }
-        return new RemoteRoutingResponse.Accept(now);
+        return Optional.empty();
     }
 
     /**
@@ -161,9 +183,5 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
                 provenOriginatingLegalEntityCode,
                 request.originatingExternalOrderReference(),
                 request.clientCounterpartyAccount());
-    }
-
-    private static RemoteRoutingResponse reject(String reason) {
-        return new RemoteRoutingResponse.Reject(reason);
     }
 }
