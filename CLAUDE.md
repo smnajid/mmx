@@ -63,7 +63,7 @@ Specs: `openspec validate && openspec status --json`.
 ## Gotchas
 
 - Default scope is deterministic: the user's first scope on this deployment's Organisation, ordered by legalEntityCode then role (none → 403). Scripts and tests that need any other scope must still pin it with `POST /api/v1/session/scope`.
-- Client-role Spring context tests must **not** activate the `rest-test` profile, because its seeders assume a hub. They should also disable `mmx.backoffice.outbox.relay-enabled` and `mmx.oncall.outbox.relay-enabled`; otherwise the relay polls race Flyway's clean+migrate.
+- Client-role Spring context tests must **not** activate the `rest-test` profile, because its seeders assume a hub. They should also disable `mmx.backoffice.outbox.relay-enabled`, `mmx.oncall.outbox.relay-enabled`, `mmx.institution.outbox.relay-enabled` and `mmx.leg-a.outbox.relay-enabled`; otherwise the relay polls race Flyway's clean+migrate.
 - `oncall` (URL), `ON-CALL` (UI), and `ON_CALL` (enum) are the same concept. Don't "fix" the drift.
 - `GlobalAccountsController` has no contract yet; it is a POC surface. Any material change to it needs a new contract under `contracts/`.
 - Coding style (from `.cursor/rules/karpathy-guidelines.mdc`): write the minimum code for the task and make surgical diffs. State your assumptions, and ask when the request is ambiguous. For substantial UI work, follow `.cursor/skills/frontend-design/SKILL.md`.

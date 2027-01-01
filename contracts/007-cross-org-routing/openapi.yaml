@@ -64,6 +64,14 @@ paths:
         HTTP-only). Idempotent on `(originatingLegalEntityCode, routingId)`: a leg-A retry that
         collides with an existing hub-side order resolves to the same accept.
 
+        **Resending and answers.** Only `200` and `422` are answers. After any other status, a
+        timeout or a lost connection, the client-side order stays `RECEIVED` and the client resends
+        the identical request, with the same `routingId`, at any later time until it is answered,
+        with no limit on attempts or elapsed time. It also stops if a leg-B outcome moves the
+        client-side order out of `RECEIVED` first. For a request it has already accepted, the hub
+        returns the same accept even when the hub-side order is already terminal, and does not change
+        that order.
+
         The supplied `portfolioNumber` is the CGEG-resolved hub-side account; the hub trusts it and
         performs no account-existence or account-ownership check.
       operationId: acceptRoutedOrder

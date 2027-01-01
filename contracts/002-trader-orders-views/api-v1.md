@@ -156,8 +156,23 @@ Intake endpoint called by the external Portfolio Management system.
 | Status | Condition | Body |
 |--------|-----------|------|
 | `201 Created` | New order created | `{ "orderId": "uuid", "status": "RECEIVED", "legalEntityCode": "LOC" }` |
-| `200 OK` | Duplicate `(legalEntityCode, externalOrderReference)` (idempotent) | `{ "orderId": "uuid", "status": "RECEIVED", "legalEntityCode": "LOC" }` |
+| `201 Created` | New order, TradingHub in another deployment, hub accepted the first request | `{ "orderId": "uuid", "status": "ROUTED", "legalEntityCode": "CGD" }` |
+| `201 Created` | New order, TradingHub in another deployment, hub did not answer | `{ "orderId": "uuid", "status": "RECEIVED", "legalEntityCode": "CGD" }` |
+| `200 OK` | Duplicate `(legalEntityCode, externalOrderReference)` (idempotent): the existing order with its current status; nothing is sent to the TradingHub, even while the first submission is still waiting for its answer | `{ "orderId": "uuid", "status": "RECEIVED", "legalEntityCode": "LOC" }` |
 | `400 Bad Request` | Validation errors | ErrorResponse with details |
+
+#### TradingClient whose TradingHub is in another deployment
+
+The client deployment stores the order before it contacts the hub, then sends one routing request
+(leg A, contract [007](../007-cross-org-routing/api-v1.md)) before it answers, unless sending is
+suspended because the hub has been unreachable. In the response:
+
+- `status` is `ROUTED` or `REJECTED` when the hub answered that first request;
+- `status` is `REJECTED`, and nothing is sent, when the client deployment refuses the order itself;
+- `status` is `RECEIVED` when the hub did not answer, or sending is suspended. The order is stored and
+  is sent again until the hub accepts it, refuses it, or reports an outcome. It MUST NOT be submitted
+  again under a new `externalOrderReference`;
+- if the hub's outcome arrived during the call, `status` is that outcome.
 
 ---
 

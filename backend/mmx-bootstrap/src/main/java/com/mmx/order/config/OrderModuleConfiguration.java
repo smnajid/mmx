@@ -30,6 +30,8 @@ import com.mmx.order.domain.policy.OrderAgainstInstitutionPolicy;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Configuration
 public class OrderModuleConfiguration {
@@ -98,6 +100,12 @@ public class OrderModuleConfiguration {
         return new SystemClock();
     }
 
+    /** For every deployment: the application decides where its transactions start and end. */
+    @Bean
+    public UnitOfWork unitOfWork(PlatformTransactionManager transactionManager) {
+        return new TransactionTemplateUnitOfWork(new TransactionTemplate(transactionManager));
+    }
+
     @Bean
     public RoutedOrderIntake routedOrderIntake(
             DelegatedGrantDirectory delegatedGrantDirectory,
@@ -127,6 +135,7 @@ public class OrderModuleConfiguration {
             RoutedOrderIntake routedOrderIntake,
             AuditLogger auditLogger,
             Clock clock,
+            UnitOfWork unitOfWork,
             ObjectProvider<HubLocalityResolver> hubLocalityResolverProvider,
             ObjectProvider<RemoteRoutedOrderIntake> remoteRoutedOrderIntakeProvider) {
         return new IntakeService(
@@ -140,6 +149,7 @@ public class OrderModuleConfiguration {
                 routedOrderIntake,
                 auditLogger,
                 clock,
+                unitOfWork,
                 hubLocalityResolverProvider.getIfAvailable(),
                 remoteRoutedOrderIntakeProvider.getIfAvailable());
     }

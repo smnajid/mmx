@@ -2,23 +2,22 @@ package com.mmx.order.application.service;
 
 import com.mmx.order.application.command.ReceiveOrderCommand;
 import com.mmx.order.application.port.in.IntakeUseCase;
+import com.mmx.order.application.port.out.AuditLogger;
 import com.mmx.order.application.port.out.ClientEnablementRepository;
+import com.mmx.order.application.port.out.LegARequestOutbox;
+import com.mmx.order.application.port.out.UnitOfWork;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.ExternalIdentityGateway;
 import com.mmx.order.application.port.out.InstitutionRepository;
 import com.mmx.order.application.port.out.OrderRepository;
-import com.mmx.order.application.port.out.RemoteRoutingCircuitOpenException;
-import com.mmx.order.application.port.out.RemoteRoutingGateway;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
-import com.mmx.order.application.port.out.RemoteRoutingResponse;
-import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
+import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.model.ClientEnablement;
-import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.Institution;
 import com.mmx.order.domain.model.LegalEntity;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.MoneyMarketOrder;
-import com.mmx.order.domain.model.OrderOperation;
+import com.mmx.order.domain.model.OrderStatus;
 import com.mmx.order.domain.model.PortfolioNumber;
 import com.mmx.order.domain.model.RoutingId;
 import com.mmx.order.domain.model.TradingClientRole;
@@ -27,6 +26,7 @@ import com.mmx.order.domain.policy.OrderAgainstInstitutionPolicy;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Client-deployment (e.g. CGEG) leg-A outbound orchestration for a remote routed order.
@@ -37,35 +37,43 @@ import java.util.Optional;
  * business and the tenor/notice period within the client enablement. (The hub's leg-A grant check is the
  * one true validation of the grant, which completes the effective enablement, grant ∩ client enablement.)
  *
- * <p>It then resolves the hub-side {@code portfolioNumber} via {@link ExternalIdentityGateway}, builds a
- * {@link RemoteRoutingRequest} carrying the resolved account, the hub-native institution code linked to the
- * onboarded institution and the client counterparty account snapshot, calls
- * {@link RemoteRoutingGateway#route(RemoteRoutingRequest)}, and transitions the client-side order from
- * {@code RECEIVED} per the response: {@link RemoteRoutingResponse.Accept} → {@code ROUTED},
- * {@link RemoteRoutingResponse.Reject} → {@code REJECTED}, gateway exception → stays {@code RECEIVED}
- * (silence is never terminal — the gateway owns the ops signal).
+ * <p>It then resolves the hub-side {@code portfolioNumber} via {@link ExternalIdentityGateway} and commits
+ * the client-side order as {@code RECEIVED}, with its routing id, together with the
+ * {@link RemoteRoutingRequest} to send. Only after that commit does {@link LegAHandshake} send the request
+ * once and apply the answer; without an answer the stored request is resent. Neither remote call runs
+ * inside a unit of work, and the result carries the status the order holds afterwards, which leg B may
+ * have set during the call.
  */
 public final class RemoteRoutedOrderIntake {
 
     private final ExternalIdentityGateway externalIdentityGateway;
-    private final RemoteRoutingGateway remoteRoutingGateway;
     private final InstitutionRepository institutionRepository;
     private final ClientEnablementRepository clientEnablementRepository;
     private final OrderRepository orderRepository;
+    private final LegARequestOutbox legARequestOutbox;
+    private final LegAHandshake legAHandshake;
+    private final UnitOfWork unitOfWork;
+    private final AuditLogger auditLogger;
     private final Clock clock;
 
     public RemoteRoutedOrderIntake(
             ExternalIdentityGateway externalIdentityGateway,
-            RemoteRoutingGateway remoteRoutingGateway,
             InstitutionRepository institutionRepository,
             ClientEnablementRepository clientEnablementRepository,
             OrderRepository orderRepository,
+            LegARequestOutbox legARequestOutbox,
+            LegAHandshake legAHandshake,
+            UnitOfWork unitOfWork,
+            AuditLogger auditLogger,
             Clock clock) {
         this.externalIdentityGateway = Objects.requireNonNull(externalIdentityGateway);
-        this.remoteRoutingGateway = Objects.requireNonNull(remoteRoutingGateway);
         this.institutionRepository = Objects.requireNonNull(institutionRepository);
         this.clientEnablementRepository = Objects.requireNonNull(clientEnablementRepository);
         this.orderRepository = Objects.requireNonNull(orderRepository);
+        this.legARequestOutbox = Objects.requireNonNull(legARequestOutbox);
+        this.legAHandshake = Objects.requireNonNull(legAHandshake);
+        this.unitOfWork = Objects.requireNonNull(unitOfWork);
+        this.auditLogger = Objects.requireNonNull(auditLogger);
         this.clock = Objects.requireNonNull(clock);
     }
 
@@ -125,27 +133,22 @@ public final class RemoteRoutedOrderIntake {
                         command.sourceContractNumber(),
                         clientCounterpartyAccount);
 
-        // Carry the routing id before leg A is sent: if leg A is silent the order stays RECEIVED, yet a
-        // later leg-B outcome must still find it by routing id (silence is never terminal).
+        // The routing id is committed before leg A is sent, so a leg-B outcome finds the order from the first
+        // moment (silence is never terminal).
         clientOrder.assignRoutingId(routingId);
+        UUID clientOrderId = unitOfWork.execute(() -> {
+            MoneyMarketOrder saved = orderRepository.saveNewClientOrder(clientOrder);
+            legARequestOutbox.schedule(saved.getId(), request, clock.now());
+            return saved.getId();
+        });
 
-        RemoteRoutingResponse response;
-        try {
-            response = remoteRoutingGateway.route(request);
-        } catch (RemoteRoutingCircuitOpenException | RemoteRoutingTransientFailureException silence) {
-            // Silence is never terminal — the gateway owns the ops signal; the order stays RECEIVED.
-            MoneyMarketOrder saved = orderRepository.save(clientOrder);
-            return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
-        }
+        legAHandshake.attempt(clientOrderId, request);
 
-        if (response.isAccepted()) {
-            clientOrder.markRouted(routingId, clock.now());
-        } else {
-            clientOrder.rejectAsRoutingFailure(((RemoteRoutingResponse.Reject) response).reason(), clock.now());
-        }
-
-        MoneyMarketOrder saved = orderRepository.save(clientOrder);
-        return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
+        OrderStatus status = orderRepository
+                .findById(clientOrderId)
+                .orElseThrow(() -> new OrderNotFoundException(clientOrderId))
+                .getStatus();
+        return new IntakeUseCase.Result(clientOrderId, status, true);
     }
 
     /** The client-owned facts: counterparty account, and for new business, open state and client enablement. */
@@ -183,22 +186,23 @@ public final class RemoteRoutedOrderIntake {
                 command.minimumRate(),
                 command.tenor(),
                 command.noticePeriod(),
-                intakeSourceContractNumber(command),
+                IntakeService.intakeSourceContractNumber(command),
                 institutionCode,
                 counterparty,
                 clock.today());
     }
 
+    /** A refusal the client decides alone: no request is stored, so none is ever sent. */
     private IntakeUseCase.Result rejectAtIntake(MoneyMarketOrder clientOrder, String reason) {
         clientOrder.rejectAsRoutingFailure(reason, clock.now());
-        MoneyMarketOrder saved = orderRepository.save(clientOrder);
-        return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
-    }
-
-    private static ContractNumber intakeSourceContractNumber(ReceiveOrderCommand command) {
-        if (command.orderOperation() == OrderOperation.SUBSCRIPTION) {
-            return null;
-        }
-        return command.sourceContractNumber();
+        return unitOfWork.execute(() -> {
+            MoneyMarketOrder saved = orderRepository.saveNewClientOrder(clientOrder);
+            auditLogger.log(
+                    saved.getId(),
+                    IntakeService.EVENT_ORDER_ROUTING_REJECTED,
+                    IntakeService.AUDIT_ACTOR_SYSTEM,
+                    clock.now());
+            return new IntakeUseCase.Result(saved.getId(), saved.getStatus(), true);
+        });
     }
 }

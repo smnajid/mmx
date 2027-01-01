@@ -17,7 +17,7 @@ public interface OperationalSignalPort {
      * Fire when the {@code RemoteRoutingGateway} circuit transitions closed→open after sustained leg-A
      * unreachability past the threshold.
      *
-     * @param request the leg-A request that exhausted the retries
+     * @param request the leg-A request whose silence opened the circuit
      * @param consecutiveFailures the consecutive-transient-failure count that tripped the threshold
      * @param openedAt the instant the circuit opened
      */

@@ -14,6 +14,10 @@ import com.mmx.order.domain.model.DelegatedGrantKey;
 import com.mmx.order.domain.model.ExternalOrderReference;
 import com.mmx.order.domain.model.CounterpartyAccounts;
 import com.mmx.order.domain.model.Institution;
+import com.mmx.order.domain.model.ContractNumber;
+import com.mmx.order.domain.model.DealingReference;
+import com.mmx.order.domain.model.OrderStatus;
+import com.mmx.order.domain.model.TraderId;
 import com.mmx.order.domain.model.LegalEntityCode;
 import com.mmx.order.domain.model.MoneyMarketOrder;
 import com.mmx.order.domain.model.OrderOperation;
@@ -25,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -41,6 +47,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -105,26 +112,7 @@ class AcceptRoutedHubOrderIdempotencyTest {
         when(clock.today()).thenReturn(TODAY);
         when(clock.now()).thenReturn(FIXED_NOW);
 
-        MoneyMarketOrder existing =
-                MoneyMarketOrder.createHubSideFromRouting(
-                        new com.mmx.order.domain.model.RoutedHubOrderDraft(
-                                HUB_LE,
-                                new PortfolioNumber("LOC-EUR-001"),
-                                INSTITUTION_CODE,
-                                "BankCo International",
-                                CURRENCY,
-                                new BigDecimal("1000000.00"),
-                                TODAY.plusDays(5),
-                                OrderType.TERM,
-                                OrderOperation.SUBSCRIPTION,
-                                Tenor._3M,
-                                null,
-                                new BigDecimal("3.25"),
-                                null,
-                                ROUTING_ID,
-                                CLIENT_LE,
-                                new ExternalOrderReference("CGD-PM-1")),
-                        TODAY);
+        MoneyMarketOrder existing = hubOrder();
         // The persistence adapter translates the DB unique-violation into this domain exception.
         when(orderRepository.save(any())).thenThrow(new DuplicateRoutedHubOrderException("collision"));
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
@@ -157,6 +145,67 @@ class AcceptRoutedHubOrderIdempotencyTest {
         assertThat(response.isAccepted()).isTrue();
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
+    }
+
+    /** A resend can arrive at any later time, after the desk is done with the hub-side order. */
+    @ParameterizedTest
+    @EnumSource(value = OrderStatus.class, names = {"EXECUTED", "REJECTED"})
+    void legAResend_hubOrderAlreadyTerminal_returnsTheSameAccept_andLeavesItAlone(OrderStatus terminal) {
+        // The hub would still accept this request on its merits, so only the early lookup can answer it quietly.
+        lenient().when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
+                .thenReturn(Optional.of(new Institution(INSTITUTION_CODE, "BankCo International", HUB_LE, null, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"), true, 1)));
+        lenient().when(delegatedGrantRepository.findByKey(
+                        new DelegatedGrantKey(INSTITUTION_CODE, CLIENT_LE, CURRENCY)))
+                .thenReturn(Optional.of(
+                        new DelegatedInstitutionGrant(
+                                INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true)));
+        lenient().when(clock.today()).thenReturn(TODAY);
+        when(clock.now()).thenReturn(FIXED_NOW);
+        MoneyMarketOrder existing = hubOrder();
+        existing.assign(new TraderId("trader-1"), FIXED_NOW);
+        if (terminal == OrderStatus.EXECUTED) {
+            existing.execute(
+                    new BigDecimal("3.50"),
+                    "BankCo International",
+                    INSTITUTION_CODE,
+                    new DealingReference("DL-1"),
+                    new ContractNumber("CT-1"),
+                    new TraderId("trader-1"),
+                    FIXED_NOW);
+        } else {
+            existing.reject(new TraderId("trader-1"), "No liquidity", FIXED_NOW);
+        }
+        when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
+                .thenReturn(Optional.of(existing));
+
+        RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
+
+        assertThat(response.isAccepted()).isTrue();
+        assertThat(existing.getStatus()).isEqualTo(terminal);
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(routingOutcomeOutbox);
+    }
+
+    private static MoneyMarketOrder hubOrder() {
+        return MoneyMarketOrder.createHubSideFromRouting(
+                new com.mmx.order.domain.model.RoutedHubOrderDraft(
+                        HUB_LE,
+                        new PortfolioNumber("LOC-EUR-001"),
+                        INSTITUTION_CODE,
+                        "BankCo International",
+                        CURRENCY,
+                        new BigDecimal("1000000.00"),
+                        TODAY.plusDays(5),
+                        OrderType.TERM,
+                        OrderOperation.SUBSCRIPTION,
+                        Tenor._3M,
+                        null,
+                        new BigDecimal("3.25"),
+                        null,
+                        ROUTING_ID,
+                        CLIENT_LE,
+                        new ExternalOrderReference("CGD-PM-1")),
+                TODAY);
     }
 
     private static RemoteRoutingRequest termRequest() {

@@ -3,41 +3,38 @@ package com.mmx.order.application.service;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.OperationalSignalPort;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitOpenException;
+import com.mmx.order.application.port.out.RemoteRoutingCircuitPolicy;
 import com.mmx.order.application.port.out.RemoteRoutingGateway;
+import com.mmx.order.application.port.out.RemoteRoutingInvalidRequestException;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
-import com.mmx.order.application.port.out.RemoteRoutingRetryPolicy;
 import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
-import com.mmx.order.application.port.out.Sleeper;
 
-import java.time.Duration;
 import java.time.Instant;
 
 /**
- * CGEG leg-A {@link RemoteRoutingGateway} decorator that owns the retry + circuit-breaker policy,
- * transparent to the calling use case (silence is never terminal). The order stays {@code Received}
- * on transients: a definitive {@link RemoteRoutingResponse} (accept or reject) resets the failure
- * counter and returns; a {@link RemoteRoutingTransientFailureException} from the delegate is retried
- * with exponential backoff. On sustained unreachability past {@link RemoteRoutingRetryPolicy
- * #failureThreshold()} the circuit opens — {@link #route(RemoteRoutingRequest)} throws
- * {@link RemoteRoutingCircuitOpenException} (never a state transition) and the operational signal is
- * emitted exactly on the closed→open transition. After {@link RemoteRoutingRetryPolicy
- * #recoveryDuration()} the next call is a half-open probe; on success the circuit closes and retries
- * resume automatically.
+ * Leg-A circuit breaker around a {@link RemoteRoutingGateway}. One call makes at most one delegate call:
+ * resending is owned by the stored requests, not by this gateway.
  *
- * <p>Retry/backoff/circuit are infrastructure-owned metadata — no domain state. A definitive reject
- * (grant/currency/tenor invalid at the hub) is a business answer and is never retried.
+ * <p>After {@link RemoteRoutingCircuitPolicy#failureThreshold()} consecutive unanswered requests the circuit
+ * opens: the operational signal is emitted and later calls fail fast with
+ * {@link RemoteRoutingCircuitOpenException}. That exception always means the request was not sent; the
+ * request that opens the circuit was sent, so it fails as itself. Once
+ * {@link RemoteRoutingCircuitPolicy#recoveryDuration()} has passed, exactly one caller is let through as a
+ * probe; an answer closes the circuit, silence reopens it. A {@link RemoteRoutingInvalidRequestException}
+ * concerns one request, so it does not count, and on a probe it shows the hub is reachable.
  *
- * <p>Spec: {@code order-routing} — silence is never terminal for a remote client-side order;
- * {@code design.md} D7.
+ * <p>Thread-safe: request threads and the resend relay share one instance. The delegate is called without
+ * holding the lock.
+ *
+ * <p>Spec: {@code order-routing} — silence is never terminal for a remote client-side order.
  */
 public final class ResilientRemoteRoutingGateway implements RemoteRoutingGateway {
 
     private final RemoteRoutingGateway delegate;
     private final Clock clock;
-    private final Sleeper sleeper;
     private final OperationalSignalPort signalPort;
-    private final RemoteRoutingRetryPolicy policy;
+    private final RemoteRoutingCircuitPolicy policy;
 
     private State state = State.CLOSED;
     private int consecutiveFailures = 0;
@@ -46,83 +43,70 @@ public final class ResilientRemoteRoutingGateway implements RemoteRoutingGateway
     public ResilientRemoteRoutingGateway(
             RemoteRoutingGateway delegate,
             Clock clock,
-            Sleeper sleeper,
             OperationalSignalPort signalPort,
-            RemoteRoutingRetryPolicy policy) {
+            RemoteRoutingCircuitPolicy policy) {
         this.delegate = delegate;
         this.clock = clock;
-        this.sleeper = sleeper;
         this.signalPort = signalPort;
         this.policy = policy;
     }
 
     @Override
     public RemoteRoutingResponse route(RemoteRoutingRequest request) {
-        if (state == State.OPEN) {
-            if (clock.now().isBefore(openedAt.plus(policy.recoveryDuration()))) {
-                throw new RemoteRoutingCircuitOpenException(
-                        "Remote routing circuit is open for "
-                                + request.originatingLegalEntityCode()
-                                + " (sustained leg-A unreachability); client-side order stays RECEIVED");
-            }
-            // Recovery window elapsed — allow a single half-open probe.
-            state = State.HALF_OPEN;
-            return halfOpenProbe(request);
-        }
-        return retryLoop(request);
-    }
-
-    private RemoteRoutingResponse halfOpenProbe(RemoteRoutingRequest request) {
+        boolean probe = admit(request);
         try {
             RemoteRoutingResponse response = delegate.route(request);
-            consecutiveFailures = 0;
-            state = State.CLOSED;
+            close();
             return response;
-        } catch (RemoteRoutingTransientFailureException failure) {
-            consecutiveFailures++;
-            openCircuit(request, failure);
-            throw new RemoteRoutingCircuitOpenException(
-                    "Half-open probe failed for " + request.originatingLegalEntityCode()
-                            + "; circuit reopened, order stays RECEIVED",
-                    failure);
-        }
-    }
-
-    private RemoteRoutingResponse retryLoop(RemoteRoutingRequest request) {
-        RemoteRoutingTransientFailureException last = null;
-        for (int attempt = 1; attempt <= policy.maxAttempts(); attempt++) {
-            try {
-                RemoteRoutingResponse response = delegate.route(request);
-                consecutiveFailures = 0;
-                return response;
-            } catch (RemoteRoutingTransientFailureException failure) {
-                last = failure;
-                consecutiveFailures++;
-                if (attempt < policy.maxAttempts()) {
-                    sleeper.sleep(backoffForFailure(attempt));
-                }
+        } catch (RemoteRoutingInvalidRequestException invalid) {
+            if (probe) {
+                close();
             }
+            throw invalid;
+        } catch (RemoteRoutingTransientFailureException silence) {
+            recordSilence(request, probe);
+            throw silence;
+        } catch (RuntimeException | Error unexpected) {
+            if (probe) {
+                releaseProbe();
+            }
+            throw unexpected;
         }
-        if (consecutiveFailures >= policy.failureThreshold()) {
-            openCircuit(request, last);
-            throw new RemoteRoutingCircuitOpenException(
-                    "Remote routing circuit opened for "
-                            + request.originatingLegalEntityCode()
-                            + " after " + consecutiveFailures
-                            + " sustained transient failures; order stays RECEIVED",
-                    last);
-        }
-        throw last;
     }
 
-    private void openCircuit(RemoteRoutingRequest request, RemoteRoutingTransientFailureException cause) {
+    /** Refuses the call while the circuit is open; returns whether this call is the half-open probe. */
+    private synchronized boolean admit(RemoteRoutingRequest request) {
+        if (state == State.CLOSED) {
+            return false;
+        }
+        if (state == State.HALF_OPEN || clock.now().isBefore(openedAt.plus(policy.recoveryDuration()))) {
+            throw new RemoteRoutingCircuitOpenException(
+                    "Remote routing circuit is open for " + request.originatingLegalEntityCode()
+                            + "; client-side order stays RECEIVED");
+        }
+        state = State.HALF_OPEN;
+        return true;
+    }
+
+    private synchronized void close() {
+        state = State.CLOSED;
+        consecutiveFailures = 0;
+    }
+
+    /** A late failure of a request sent before the circuit opened changes nothing. */
+    private synchronized void recordSilence(RemoteRoutingRequest request, boolean probe) {
+        consecutiveFailures++;
+        if (!probe && (state != State.CLOSED || consecutiveFailures < policy.failureThreshold())) {
+            return;
+        }
         state = State.OPEN;
         openedAt = clock.now();
         signalPort.emitRemoteRoutingCircuitOpen(request, consecutiveFailures, openedAt);
     }
 
-    private Duration backoffForFailure(int failureIndex) {
-        return policy.initialBackoff().multipliedBy(1L << (failureIndex - 1));
+    /** The probe ended without telling anything about the hub: the next caller probes instead. */
+    private synchronized void releaseProbe() {
+        state = State.OPEN;
     }
 
     private enum State {

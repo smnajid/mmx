@@ -91,6 +91,23 @@ paths:
     post:
       tags: [Intake]
       summary: Receive order (idempotent)
+      description: |
+        Intake for Portfolio Management, idempotent on `(legalEntityCode, externalOrderReference)`.
+
+        **TradingClient whose TradingHub is in another deployment.** The client deployment stores the
+        order before it contacts the hub, then sends one routing request (leg A) before it answers,
+        unless sending is suspended because the hub has been unreachable. In the response:
+
+        - `status` is `ROUTED` or `REJECTED` when the hub answered that first request;
+        - `status` is `REJECTED`, and nothing is sent, when the client deployment refuses the order
+          itself;
+        - `status` is `RECEIVED` when the hub did not answer, or sending is suspended. The order is
+          stored and is sent again until the hub accepts it, refuses it, or reports an outcome. It
+          MUST NOT be submitted again under a new `externalOrderReference`;
+        - if the hub's outcome arrived during the call, `status` is that outcome.
+
+        A repeated submission is answered `200` with the existing order's current status and sends
+        nothing to the hub.
       operationId: receiveOrder
       requestBody:
         required: true
@@ -100,13 +117,20 @@ paths:
               $ref: "#/components/schemas/ReceiveOrderRequest"
       responses:
         "201":
-          description: New order created
+          description: |
+            New order created. For a TradingClient whose TradingHub is in another deployment, `status`
+            is `ROUTED` or `REJECTED` when the hub answered the first request, and `RECEIVED` when it
+            did not: the order is stored, is sent again until the hub answers, and must not be
+            submitted under a new reference. If the hub's outcome arrived during the call, `status` is
+            that outcome.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReceiveOrderResponse"
         "200":
-          description: Duplicate external reference — existing order returned
+          description: |
+            Duplicate external reference — existing order returned with its current status. Nothing is
+            sent to the TradingHub, even while the first submission is still waiting for its answer.
           content:
             application/json:
               schema:

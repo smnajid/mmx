@@ -15,10 +15,14 @@ import com.mmx.order.application.port.out.ManagedCurrencyRepository;
 import com.mmx.order.application.port.out.OpenPositionPort;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.OrganisationRepository;
-import com.mmx.order.application.port.out.RemoteRoutingGateway;
-import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
+import com.mmx.order.application.support.FakeRemoteRoutingGateway;
 import com.mmx.order.application.support.InMemoryClientEnablementRepository;
+import com.mmx.order.application.support.InMemoryLegARequestOutbox;
+import com.mmx.order.application.support.InMemoryOrderRepository;
+import com.mmx.order.application.support.InMemoryUnitOfWork;
+import com.mmx.order.application.support.RecordingAuditLogger;
+import com.mmx.order.domain.exception.DuplicateClientOrderException;
 import com.mmx.order.domain.model.ClientEnablement;
 import com.mmx.order.domain.model.CounterpartyAccounts;
 import com.mmx.order.domain.model.ExternalOrderReference;
@@ -50,11 +54,14 @@ import org.mockito.quality.Strictness;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -91,7 +98,15 @@ class IntakeServiceRemoteDispatchTest {
     @Mock GlobalAccountDirectory globalAccountDirectory;
     @Mock DelegatedGrantDirectory delegatedGrantDirectory;
     @Mock ExternalIdentityGateway externalIdentityGateway;
-    @Mock RemoteRoutingGateway remoteRoutingGateway;
+
+    private final InMemoryUnitOfWork unitOfWork = new InMemoryUnitOfWork();
+    private final InMemoryOrderRepository orders = new InMemoryOrderRepository(unitOfWork);
+    private final InMemoryLegARequestOutbox outbox = new InMemoryLegARequestOutbox(unitOfWork);
+    private final RecordingAuditLogger audit = new RecordingAuditLogger(unitOfWork);
+    private final FakeRemoteRoutingGateway gateway = new FakeRemoteRoutingGateway(unitOfWork);
+    /** Runs while the account is being resolved: after the duplicate check, before anything is saved. */
+    private Runnable duringAccountResolution = () -> {};
+    private Optional<PortfolioNumber> resolvedAccount = Optional.of(new PortfolioNumber("LOC-EUR-001"));
 
     IntakeService subject;
 
@@ -111,9 +126,10 @@ class IntakeServiceRemoteDispatchTest {
         when(legalEntityRepository.belongsToOrganisation(CGD, CGEG_ORG)).thenReturn(true);
 
         when(externalIdentityGateway.resolveHubSidePortfolioNumber(any(), any(), any()))
-                .thenReturn(Optional.of(new PortfolioNumber("LOC-EUR-001")));
-        when(remoteRoutingGateway.route(any()))
-                .thenReturn(new RemoteRoutingResponse.Accept(FIXED_NOW));
+                .thenAnswer(invocation -> {
+                    duringAccountResolution.run();
+                    return resolvedAccount;
+                });
 
         when(institutionRepository.findByInstitutionCode("HSBC-01"))
                 .thenReturn(Optional.of(
@@ -123,41 +139,60 @@ class IntakeServiceRemoteDispatchTest {
                                 new HubInstitutionLink(LOC, "HSBC"),
                                 CGD,
                                 CounterpartyAccounts.of("CGD-HSBC-T", "CGD-HSBC-OC"))));
+
+        subject = remoteSubject(orders);
+    }
+
+    private IntakeService remoteSubject(OrderRepository repository) {
         InMemoryClientEnablementRepository remoteEnablement = new InMemoryClientEnablementRepository();
         remoteEnablement.save(CGD, new ClientEnablement("HSBC-01", "EUR", Set.of(Tenor._3M), Set.of()));
-
-        HubLocalityResolver remoteResolver = code -> HubLocality.REMOTE;
         RemoteRoutedOrderIntake remoteIntake =
                 new RemoteRoutedOrderIntake(
                         externalIdentityGateway,
-                        remoteRoutingGateway,
                         institutionRepository,
                         remoteEnablement,
-                        orderRepository,
+                        repository,
+                        outbox,
+                        new LegAHandshake(gateway, repository, outbox, unitOfWork, audit, clock),
+                        unitOfWork,
+                        audit,
                         clock);
+        return service(repository, audit, code -> HubLocality.REMOTE, remoteIntake);
+    }
+
+    private IntakeService localSubject() {
+        return service(orderRepository, auditLogger, code -> HubLocality.LOCAL, null);
+    }
+
+    private IntakeService service(
+            OrderRepository repository,
+            AuditLogger logger,
+            HubLocalityResolver resolver,
+            RemoteRoutedOrderIntake remoteIntake) {
+        InMemoryClientEnablementRepository localEnablement = new InMemoryClientEnablementRepository();
+        localEnablement.save(CGD, new ClientEnablement("HSBC-01", "EUR", Set.of(Tenor._3M), Set.of()));
         RoutedOrderIntake localIntake =
                 new RoutedOrderIntake(
                         delegatedGrantDirectory,
                         globalAccountDirectory,
                         institutionRepository,
-                        new InMemoryClientEnablementRepository(),
-                        orderRepository,
+                        localEnablement,
+                        repository,
                         clock);
-
-        subject =
-                new IntakeService(
-                        orderRepository,
-                        managedCurrencyRepository,
-                        institutionRepository,
-                        openPositionPort,
-                        organisationRepository,
-                        legalEntityRepository,
-                        CGEG_ORG,
-                        localIntake,
-                        auditLogger,
-                        clock,
-                        remoteResolver,
-                        remoteIntake);
+        return new IntakeService(
+                repository,
+                managedCurrencyRepository,
+                institutionRepository,
+                openPositionPort,
+                organisationRepository,
+                legalEntityRepository,
+                CGEG_ORG,
+                localIntake,
+                logger,
+                clock,
+                unitOfWork,
+                resolver,
+                remoteIntake);
     }
 
     @Test
@@ -169,7 +204,7 @@ class IntakeServiceRemoteDispatchTest {
         assertThat(result.newlyCreated()).isTrue();
         assertThat(result.status()).isEqualTo(OrderStatus.ROUTED);
 
-        verify(remoteRoutingGateway).route(any(RemoteRoutingRequest.class));
+        assertThat(gateway.requests()).hasSize(1);
         verify(externalIdentityGateway).resolveHubSidePortfolioNumber(any(), any(), any());
         verify(delegatedGrantDirectory, never()).resolveTenor(any(), any(), any(), any(), any());
         verify(globalAccountDirectory, never()).resolve(any(), any(), any());
@@ -177,9 +212,10 @@ class IntakeServiceRemoteDispatchTest {
 
     @Test
     void receiveRouted_remoteHub_lifecycleMismatch_isRejectedBeforeAnyLegASend() {
-        when(orderRepository.findExecutedSubscriptionByContractNumber("CT-00042"))
-                .thenReturn(Optional.of(new com.mmx.order.application.port.out.ExecutedSubscriptionContractInfo(
-                        "EUR", NoticePeriod._24H, "OTHER-01", "Other via LOC")));
+        orders.putExecutedSubscription(
+                "CT-00042",
+                new com.mmx.order.application.port.out.ExecutedSubscriptionContractInfo(
+                        "EUR", NoticePeriod._24H, "OTHER-01", "Other via LOC"));
         ReceiveOrderCommand increase =
                 new ReceiveOrderCommand(
                         new ExternalOrderReference("CGD-PM-INC"),
@@ -199,57 +235,158 @@ class IntakeServiceRemoteDispatchTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> subject.receive(increase))
                 .isInstanceOf(com.mmx.order.domain.exception.InvalidOrderException.class)
                 .hasMessageContaining("must match the source contract institution");
-        verify(remoteRoutingGateway, never()).route(any());
-        verify(orderRepository, never()).save(any());
+        assertThat(gateway.requests()).isEmpty();
+        assertThat(orders.all()).isEmpty();
     }
 
     @Test
     void receiveRouted_localHub_usesLocalIntake_neverTouchesRemotePath() {
-        when(managedCurrencyRepository.findByCode("EUR"))
-                .thenReturn(Optional.of(permissiveEur()));
+        subject = localSubject();
 
-        HubLocalityResolver localResolver = code -> HubLocality.LOCAL;
-        RoutedOrderIntake localIntake =
-                new RoutedOrderIntake(
-                        delegatedGrantDirectory,
-                        globalAccountDirectory,
-                        institutionRepository,
-                        new InMemoryClientEnablementRepository(),
-                        orderRepository,
-                        clock);
-        subject =
-                new IntakeService(
-                        orderRepository,
-                        managedCurrencyRepository,
-                        institutionRepository,
-                        openPositionPort,
-                        organisationRepository,
-                        legalEntityRepository,
-                        CGEG_ORG,
-                        localIntake,
-                        auditLogger,
-                        clock,
-                        localResolver,
-                        null);
-
-        when(institutionRepository.findByInstitutionCode("HSBC-01"))
-                .thenReturn(Optional.of(
-                        Institution.onboardFromGrant(
-                                "HSBC-01", "HSBC", new HubInstitutionLink(LOC, "HSBC"), CGD, CounterpartyAccounts.none())));
-        when(institutionRepository.findByInstitutionCode("HSBC"))
-                .thenReturn(Optional.of(new Institution("HSBC", "HSBC", true)));
-        when(globalAccountDirectory.resolve(any(), any(), any()))
-                .thenReturn(Optional.of(new com.mmx.order.domain.model.GlobalAccount(
-                        CGD, LOC, "EUR", "LOC-EUR-001")));
-        when(delegatedGrantDirectory.resolveTenor(any(), any(), any(), any(), any()))
-                .thenReturn(GrantResolution.GRANTED);
+        givenALocalPairThatRoutes();
 
         ReceiveOrderCommand command = termSubscribeCommand();
         subject.receive(command);
 
         verify(institutionRepository).findByInstitutionCode("HSBC-01");
-        verify(remoteRoutingGateway, never()).route(any());
+        assertThat(gateway.requests()).isEmpty();
         verify(externalIdentityGateway, never()).resolveHubSidePortfolioNumber(any(), any(), any());
+    }
+
+    @Test
+    void remoteRouting_isAuditedOnce() {
+        IntakeUseCase.Result result = subject.receive(termSubscribeCommand());
+
+        assertThat(audit.entries())
+                .containsExactly(new RecordingAuditLogger.Entry(
+                        result.orderId(), "ORDER_ROUTED", "PORTFOLIO_MANAGEMENT"));
+    }
+
+    @Test
+    void aRepeatWhileTheGatewayIsBlocked_isAnsweredAsADuplicate_andSendsNothing() {
+        List<IntakeUseCase.Result> repeats = new ArrayList<>();
+        gateway.behaveAs(sent -> {
+            // Portfolio Management submits the same reference again before the hub answers the first one.
+            if (gateway.requests().size() == 1) {
+                repeats.add(subject.receive(termSubscribeCommand()));
+            }
+            return new RemoteRoutingResponse.Accept(FIXED_NOW);
+        });
+
+        IntakeUseCase.Result first = subject.receive(termSubscribeCommand());
+
+        assertThat(repeats)
+                .containsExactly(new IntakeUseCase.Result(first.orderId(), OrderStatus.RECEIVED, false));
+        assertThat(gateway.requests()).hasSize(1);
+        assertThat(orders.all()).hasSize(1);
+        assertThat(first.status()).isEqualTo(OrderStatus.ROUTED);
+    }
+
+    @Test
+    void aSubmissionThatLosesTheRaceToBeSaved_isAnsweredAsADuplicate_andAuditedAsOne() {
+        assertTheLoserOfASaveRaceIsADuplicate(OrderStatus.ROUTED);
+        assertThat(gateway.requests()).hasSize(1);
+        assertThat(outbox.rows()).hasSize(1);
+    }
+
+    @Test
+    void aRefusedSubmissionThatLosesTheRaceToBeSaved_isAlsoAnsweredAsADuplicate() {
+        resolvedAccount = Optional.empty();
+
+        assertTheLoserOfASaveRaceIsADuplicate(OrderStatus.REJECTED);
+        assertThat(gateway.requests()).isEmpty();
+    }
+
+    /** Both submissions pass the duplicate check; the one started second saves first. */
+    private void assertTheLoserOfASaveRaceIsADuplicate(OrderStatus status) {
+        List<IntakeUseCase.Result> winners = new ArrayList<>();
+        duringAccountResolution = () -> {
+            duringAccountResolution = () -> {};
+            winners.add(subject.receive(termSubscribeCommand()));
+        };
+
+        IntakeUseCase.Result loser = subject.receive(termSubscribeCommand());
+
+        assertThat(winners).hasSize(1);
+        IntakeUseCase.Result winner = winners.getFirst();
+        assertThat(winner.newlyCreated()).isTrue();
+        assertThat(loser).isEqualTo(new IntakeUseCase.Result(winner.orderId(), status, false));
+        assertThat(orders.all()).hasSize(1);
+        assertThat(audit.entries()).last().isEqualTo(new RecordingAuditLogger.Entry(
+                winner.orderId(), "DUPLICATE_RECEIVE_IGNORED", "PORTFOLIO_MANAGEMENT"));
+    }
+
+    @Test
+    void aDuplicateSignalWithNoStoredOrder_isNotSwallowed() {
+        DuplicateClientOrderException collision = new DuplicateClientOrderException("collision", null);
+        when(orderRepository.saveNewClientOrder(any())).thenThrow(collision);
+        IntakeService unexplained = remoteSubject(orderRepository);
+
+        assertThatThrownBy(() -> unexplained.receive(termSubscribeCommand())).isSameAs(collision);
+    }
+
+    @Test
+    void localRouting_runsInOneUnitOfWork() {
+        givenALocalPairThatRoutes();
+        List<Boolean> savedInside = new ArrayList<>();
+        when(orderRepository.save(any())).thenAnswer(invocation -> {
+            savedInside.add(unitOfWork.isActive());
+            return invocation.getArgument(0);
+        });
+
+        localSubject().receive(termSubscribeCommand());
+
+        assertThat(savedInside).containsExactly(true, true);
+        assertThat(unitOfWork.started()).isEqualTo(1);
+    }
+
+    @Test
+    void nativeHubIntake_runsInOneUnitOfWork() {
+        givenALocalPairThatRoutes();
+        when(legalEntityRepository.findByCode(LOC))
+                .thenReturn(Optional.of(LegalEntity.tradingHub(LOC, CGEG_ORG)));
+        when(legalEntityRepository.belongsToOrganisation(LOC, CGEG_ORG)).thenReturn(true);
+        when(institutionRepository.findByInstitutionCode("HSBC"))
+                .thenReturn(Optional.of(Institution.createNative(
+                        "HSBC", "HSBC", LOC, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"))));
+        List<Boolean> savedInside = new ArrayList<>();
+        when(orderRepository.save(any())).thenAnswer(invocation -> {
+            savedInside.add(unitOfWork.isActive());
+            return invocation.getArgument(0);
+        });
+        ReceiveOrderCommand nativeOrder =
+                new ReceiveOrderCommand(
+                        new ExternalOrderReference("LOC-PM-1"),
+                        LOC,
+                        OrderType.TERM,
+                        OrderOperation.SUBSCRIPTION,
+                        new PortfolioNumber("LOC-EUR-001"),
+                        "EUR",
+                        new BigDecimal("1000000.00"),
+                        TODAY.plusDays(5),
+                        new BigDecimal("3.25"),
+                        Tenor._3M,
+                        null,
+                        null,
+                        "HSBC");
+
+        localSubject().receive(nativeOrder);
+
+        assertThat(savedInside).containsExactly(true);
+        assertThat(unitOfWork.started()).isEqualTo(1);
+    }
+
+    private void givenALocalPairThatRoutes() {
+        when(managedCurrencyRepository.findByCode("EUR"))
+                .thenReturn(Optional.of(permissiveEur()));
+        when(institutionRepository.findByInstitutionCode("HSBC"))
+                .thenReturn(Optional.of(Institution.createNative(
+                        "HSBC", "HSBC", LOC, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"))));
+        when(globalAccountDirectory.resolve(any(), any(), any()))
+                .thenReturn(Optional.of(new com.mmx.order.domain.model.GlobalAccount(
+                        CGD, LOC, "EUR", "LOC-EUR-001")));
+        when(delegatedGrantDirectory.resolveTenor(any(), any(), any(), any(), any()))
+                .thenReturn(GrantResolution.GRANTED);
     }
 
     private static ReceiveOrderCommand termSubscribeCommand() {

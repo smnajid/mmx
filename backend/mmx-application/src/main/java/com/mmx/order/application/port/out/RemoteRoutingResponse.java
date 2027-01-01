@@ -9,9 +9,8 @@ import java.util.Objects;
  *
  * <p>Spec: {@code order-routing} — silence is never terminal; routing-failure reject is HTTP-only.
  * A {@link Accept} closes {@code Received→Routed} on the client-side order; a {@link Reject} closes
- * {@code Received→Rejected}. A leg-A transient failure (timeout, 5xx) is owned by the gateway's
- * retry/circuit-breaker and is NOT surfaced through this type — the use case sees only accept,
- * reject, or an exception from the gateway.
+ * {@code Received→Rejected}. A leg-A transient failure (timeout, 5xx) is NOT surfaced through this type —
+ * the use case sees only accept, reject, or an exception from the gateway.
  */
 public sealed interface RemoteRoutingResponse permits RemoteRoutingResponse.Accept, RemoteRoutingResponse.Reject {
 

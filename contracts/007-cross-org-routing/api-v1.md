@@ -60,6 +60,13 @@ unique index. A leg-A retry that collides with an existing hub-side order resolv
 `ACCEPTED` response — no duplicate is created. `originatingLegalEntityCode` is transport-proven, so a
 buggy/hostile client can only dedupe-collide with its own prior requests.
 
+**Resending and answers.** Only `200` and `422` are answers. After any other status, a timeout or a
+lost connection, the client-side order stays `RECEIVED` and the client resends the identical request,
+with the same `routingId`, at any later time until it is answered, with no limit on attempts or
+elapsed time. It also stops if a leg-B outcome moves the client-side order out of `RECEIVED` first.
+For a request it has already accepted, the hub returns the same accept even when the hub-side order is
+already terminal, and does not change that order.
+
 ### Account trust
 
 LODH trusts the CGEG-supplied `portfolioNumber` (resolved by the client's `ExternalIdentityGateway`)

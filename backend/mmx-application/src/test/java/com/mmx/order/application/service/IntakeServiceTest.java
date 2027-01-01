@@ -15,6 +15,7 @@ import com.mmx.order.application.port.out.OpenPositionPort;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.OrganisationRepository;
 import com.mmx.order.application.support.InMemoryClientEnablementRepository;
+import com.mmx.order.application.support.InMemoryUnitOfWork;
 import com.mmx.order.domain.exception.InstitutionClosedToNewBusinessException;
 import com.mmx.order.domain.exception.InvalidOrderException;
 import com.mmx.order.domain.exception.MissingCounterpartyAccountException;
@@ -150,7 +151,8 @@ class IntakeServiceTest {
                         PM_ORG,
                         routedOrderIntake,
                         auditLogger,
-                        clock);
+                        clock,
+                        new InMemoryUnitOfWork());
     }
 
     // --- Hub path (ReceiveOrderServiceTest) ---

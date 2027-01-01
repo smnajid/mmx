@@ -4,17 +4,24 @@ import com.mmx.order.application.command.ReceiveOrderCommand;
 import com.mmx.order.application.port.in.IntakeUseCase;
 import com.mmx.order.application.port.out.Clock;
 import com.mmx.order.application.port.out.ExternalIdentityGateway;
-import com.mmx.order.application.port.out.OrderRepository;
+import com.mmx.order.application.port.out.LegARequestOutbox;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitOpenException;
-import com.mmx.order.application.port.out.RemoteRoutingGateway;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
 import com.mmx.order.application.port.out.RemoteRoutingTransientFailureException;
+import com.mmx.order.application.support.FakeRemoteRoutingGateway;
 import com.mmx.order.application.support.InMemoryClientEnablementRepository;
 import com.mmx.order.application.support.InMemoryInstitutionRepository;
+import com.mmx.order.application.support.InMemoryLegARequestOutbox;
+import com.mmx.order.application.support.InMemoryOrderRepository;
+import com.mmx.order.application.support.InMemoryUnitOfWork;
+import com.mmx.order.application.support.RecordingAuditLogger;
+import com.mmx.order.domain.exception.OrderNotFoundException;
 import com.mmx.order.domain.model.ClientEnablement;
 import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.CounterpartyAccounts;
+import com.mmx.order.domain.model.DealingReference;
+import com.mmx.order.domain.model.ExecutionDetails;
 import com.mmx.order.domain.model.ExternalOrderReference;
 import com.mmx.order.domain.model.HubInstitutionLink;
 import com.mmx.order.domain.model.Institution;
@@ -33,38 +40,27 @@ import com.mmx.order.domain.model.Tenor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.AdditionalAnswers.returnsFirstArg;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.lenient;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Client-deployment (CGEG) leg-A outbound orchestration: {@code RemoteRoutedOrderIntake} resolves the
- * hub-side account via {@code ExternalIdentityGateway} <em>before</em> send, builds a
- * {@link RemoteRoutingRequest} carrying the resolved account + hub-native institution code, calls
- * {@link RemoteRoutingGateway#route(RemoteRoutingRequest)}, and transitions the client-side order
- * according to the response (accept → {@code ROUTED}, reject → {@code REJECTED}, silence → stays
+ * hub-side account via {@code ExternalIdentityGateway}, commits the client-side order together with the
+ * {@link RemoteRoutingRequest} to send, then sends it once and applies the answer (accept → {@code ROUTED}, reject → {@code REJECTED}, silence → stays
  * {@code RECEIVED}). Spec: {@code order-routing} — Remote account resolution via
  * ExternalIdentityGateway; Silence is never terminal; Routing-failure reject is HTTP-only.
- *
- * <p>Spec: {@code order-routing} — silence is never terminal; routing-failure reject is HTTP-only.
  */
 @Tag("fast")
-@ExtendWith(MockitoExtension.class)
 class RemoteRoutedOrderIntakeTest {
 
     private static final Instant FIXED_NOW = Instant.parse("2026-05-01T12:00:00Z");
@@ -79,10 +75,26 @@ class RemoteRoutedOrderIntakeTest {
     private static final PortfolioNumber CLIENT_PORTFOLIO = new PortfolioNumber("CGD-PM-77");
     private static final PortfolioNumber RESOLVED_HUB_PORTFOLIO = new PortfolioNumber("LOC-EUR-001");
 
-    @Mock ExternalIdentityGateway externalIdentityGateway;
-    @Mock RemoteRoutingGateway remoteRoutingGateway;
-    @Mock OrderRepository orderRepository;
-    @Mock Clock clock;
+    private static final Clock CLOCK = new Clock() {
+        @Override
+        public Instant now() {
+            return FIXED_NOW;
+        }
+
+        @Override
+        public LocalDate today() {
+            return TODAY;
+        }
+    };
+
+    private final InMemoryUnitOfWork unitOfWork = new InMemoryUnitOfWork();
+    private final InMemoryOrderRepository orders = new InMemoryOrderRepository(unitOfWork);
+    private final InMemoryLegARequestOutbox outbox = new InMemoryLegARequestOutbox(unitOfWork);
+    private final RecordingAuditLogger audit = new RecordingAuditLogger(unitOfWork);
+    private final FakeRemoteRoutingGateway gateway = new FakeRemoteRoutingGateway(unitOfWork);
+
+    private Optional<PortfolioNumber> resolvedAccount = Optional.of(RESOLVED_HUB_PORTFOLIO);
+    private final List<Boolean> accountResolutionsInsideUnitOfWork = new ArrayList<>();
 
     InMemoryInstitutionRepository institutionRepository;
     InMemoryClientEnablementRepository clientEnablementRepository;
@@ -103,35 +115,160 @@ class RemoteRoutedOrderIntakeTest {
         clientEnablementRepository = new InMemoryClientEnablementRepository();
         clientEnablementRepository.save(
                 CLIENT_LE, new ClientEnablement(ONBOARDED_CODE, CURRENCY, Set.of(Tenor._3M), Set.of()));
+        ExternalIdentityGateway externalIdentityGateway =
+                (client, portfolio, hub) -> {
+                    assertThat(client).isEqualTo(CLIENT_LE);
+                    assertThat(portfolio).isEqualTo(CLIENT_PORTFOLIO);
+                    assertThat(hub).isEqualTo(HUB_LE);
+                    accountResolutionsInsideUnitOfWork.add(unitOfWork.isActive());
+                    return resolvedAccount;
+                };
+        LegAHandshake handshake = new LegAHandshake(gateway, orders, outbox, unitOfWork, audit, CLOCK);
         subject =
                 new RemoteRoutedOrderIntake(
                         externalIdentityGateway,
-                        remoteRoutingGateway,
                         institutionRepository,
                         clientEnablementRepository,
-                        orderRepository,
-                        clock);
-        lenient().when(clock.now()).thenReturn(FIXED_NOW);
-        lenient().when(clock.today()).thenReturn(TODAY);
-        lenient().when(orderRepository.save(any())).then(returnsFirstArg());
+                        orders,
+                        outbox,
+                        handshake,
+                        unitOfWork,
+                        audit,
+                        CLOCK);
+    }
+
+    @Test
+    void theOrderAndItsRequestAreCommitted_beforeTheGatewayIsCalled() {
+        List<MoneyMarketOrder> storedAtSend = new ArrayList<>();
+        List<InMemoryLegARequestOutbox.Row> requestsAtSend = new ArrayList<>();
+        gateway.behaveAs(sent -> {
+            storedAtSend.addAll(orders.all());
+            requestsAtSend.addAll(outbox.rows().values());
+            return new RemoteRoutingResponse.Accept(FIXED_NOW);
+        });
+
+        IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
+
+        assertThat(storedAtSend).singleElement().satisfies(stored -> {
+            assertThat(stored.getId()).isEqualTo(result.orderId());
+            assertThat(stored.getStatus()).isEqualTo(OrderStatus.RECEIVED);
+            assertThat(stored.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(result.orderId()));
+        });
+        assertThat(requestsAtSend).singleElement().satisfies(row -> {
+            assertThat(row.clientOrderId()).isEqualTo(result.orderId());
+            assertThat(row.open()).isTrue();
+            assertThat(row.request()).isEqualTo(gateway.requests().getFirst());
+        });
+        assertThat(gateway.calledInsideUnitOfWork()).isFalse();
+    }
+
+    @Test
+    void anErrorThrownByTheGatewayAfterTheCommit_leavesTheOrderAndItsRequestStored() {
+        gateway.behaveAs(sent -> {
+            throw new Error("process died during leg A");
+        });
+
+        assertThatThrownBy(() -> subject.completeIntake(termCommand(), cgdClient()))
+                .hasMessage("process died during leg A");
+
+        assertThat(orders.all()).singleElement()
+                .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(OrderStatus.RECEIVED));
+        assertThat(outbox.rows().values()).singleElement()
+                .satisfies(row -> assertThat(row.open()).isTrue());
+    }
+
+    @Test
+    void whenTheRequestCannotBeStored_noOrderIsPersisted_andNothingIsSent() {
+        LegARequestOutbox failing = new LegARequestOutbox() {
+            @Override
+            public void schedule(UUID clientOrderId, RemoteRoutingRequest request, Instant now) {
+                throw new IllegalStateException("outbox unavailable");
+            }
+
+            @Override
+            public Optional<Claim> claimNextDue(Instant now) {
+                return Optional.empty();
+            }
+
+            @Override
+            public void release(Claim claim) {
+            }
+
+            @Override
+            public void close(RoutingId routingId) {
+            }
+        };
+        RemoteRoutedOrderIntake intake =
+                new RemoteRoutedOrderIntake(
+                        (client, portfolio, hub) -> resolvedAccount,
+                        institutionRepository,
+                        clientEnablementRepository,
+                        orders,
+                        failing,
+                        new LegAHandshake(gateway, orders, failing, unitOfWork, audit, CLOCK),
+                        unitOfWork,
+                        audit,
+                        CLOCK);
+
+        assertThatThrownBy(() -> intake.completeIntake(termCommand(), cgdClient()))
+                .hasMessage("outbox unavailable");
+
+        assertThat(orders.all()).isEmpty();
+        assertThat(gateway.requests()).isEmpty();
+    }
+
+    @Test
+    void accountResolutionRunsOutsideAnyUnitOfWork() {
+        subject.completeIntake(termCommand(), cgdClient());
+
+        assertThat(accountResolutionsInsideUnitOfWork).containsExactly(false);
+    }
+
+    @Test
+    void aStatusSetByLegBDuringTheCall_isReturned_whenTheLateAnswerIsAnAccept() {
+        gateway.behaveAs(sent -> {
+            legBExecutes(sent.routingId());
+            return new RemoteRoutingResponse.Accept(FIXED_NOW);
+        });
+
+        IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
+
+        assertThat(result.status()).isEqualTo(OrderStatus.EXECUTED);
+        assertThat(result.newlyCreated()).isTrue();
+    }
+
+    @Test
+    void aStatusSetByLegBDuringTheCall_isReturned_whenLegAStaysSilent() {
+        gateway.behaveAs(sent -> {
+            legBExecutes(sent.routingId());
+            throw new RemoteRoutingTransientFailureException("response lost");
+        });
+
+        IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
+
+        assertThat(result.status()).isEqualTo(OrderStatus.EXECUTED);
+    }
+
+    @Test
+    void anOrderMissingAfterTheSend_isAnError() {
+        gateway.behaveAs(sent -> {
+            orders.remove(orders.only().getId());
+            throw new RemoteRoutingTransientFailureException("no answer");
+        });
+
+        assertThatThrownBy(() -> subject.completeIntake(termCommand(), cgdClient()))
+                .isInstanceOf(OrderNotFoundException.class);
     }
 
     @Test
     void resolvedAccount_andGatewayAccept_transitionsClientOrderToRouted_andSendsResolvedAccount() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any()))
-                .thenReturn(new RemoteRoutingResponse.Accept(FIXED_NOW));
-
         IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
 
         assertThat(result.status()).isEqualTo(OrderStatus.ROUTED);
         assertThat(result.newlyCreated()).isTrue();
 
-        ArgumentCaptor<RemoteRoutingRequest> requestCaptor =
-                ArgumentCaptor.forClass(RemoteRoutingRequest.class);
-        verify(remoteRoutingGateway).route(requestCaptor.capture());
-        RemoteRoutingRequest sent = requestCaptor.getValue();
+        assertThat(gateway.requests()).hasSize(1);
+        RemoteRoutingRequest sent = gateway.requests().getFirst();
         assertThat(sent.portfolioNumber()).isEqualTo(RESOLVED_HUB_PORTFOLIO);
         assertThat(sent.institutionCode()).isEqualTo(HUB_INSTITUTION_CODE);
         assertThat(sent.clientCounterpartyAccount()).isEqualTo("CGD-HSBC-T");
@@ -141,37 +278,31 @@ class RemoteRoutedOrderIntakeTest {
 
     @Test
     void unresolvedAccount_rejectsClientSideDirectly_andNeverCallsGateway() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.empty());
+        resolvedAccount = Optional.empty();
 
         IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(result.newlyCreated()).isTrue();
-        assertThat(savedOrder().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
-        verify(remoteRoutingGateway, never()).route(any());
+        assertThat(orders.only().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
+        assertNothingToSend();
+        assertAuditedAsRefused(result);
     }
 
     @Test
     void gatewayRoutingFailureReject_transitionsClientOrderToRejected() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any()))
-                .thenReturn(new RemoteRoutingResponse.Reject("Delegated grant validation failed"));
+        gateway.answer(new RemoteRoutingResponse.Reject("Delegated grant validation failed"));
 
         IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
 
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
         assertThat(result.newlyCreated()).isTrue();
-        assertThat(savedOrder().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
+        assertThat(orders.only().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
     }
 
     @Test
     void gatewayCircuitOpenException_leavesOrderReceived_silenceIsNeverTerminal() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any()))
-                .thenThrow(new RemoteRoutingCircuitOpenException("circuit open"));
+        gateway.fail(new RemoteRoutingCircuitOpenException("circuit open"));
 
         IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
 
@@ -181,10 +312,7 @@ class RemoteRoutedOrderIntakeTest {
 
     @Test
     void gatewayTransientFailureException_leavesOrderReceived_silenceIsNeverTerminal() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any()))
-                .thenThrow(new RemoteRoutingTransientFailureException("transient"));
+        gateway.fail(new RemoteRoutingTransientFailureException("transient"));
 
         IntakeUseCase.Result result = subject.completeIntake(termCommand(), cgdClient());
 
@@ -193,42 +321,10 @@ class RemoteRoutedOrderIntakeTest {
     }
 
     @Test
-    void gatewayCircuitOpenException_savesReceivedOrderCarryingItsRoutingId_soLegBCanFindIt() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any()))
-                .thenThrow(new RemoteRoutingCircuitOpenException("circuit open"));
-
-        subject.completeIntake(termCommand(), cgdClient());
-
-        MoneyMarketOrder saved = savedOrder();
-        assertThat(saved.getStatus()).isEqualTo(OrderStatus.RECEIVED);
-        assertThat(saved.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(saved.getId()));
-    }
-
-    @Test
-    void gatewayTransientFailureException_savesReceivedOrderCarryingItsRoutingId_soLegBCanFindIt() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any()))
-                .thenThrow(new RemoteRoutingTransientFailureException("transient"));
-
-        subject.completeIntake(termCommand(), cgdClient());
-
-        MoneyMarketOrder saved = savedOrder();
-        assertThat(saved.getStatus()).isEqualTo(OrderStatus.RECEIVED);
-        assertThat(saved.getRoutingId()).isEqualTo(RoutingId.fromClientOrderId(saved.getId()));
-    }
-
-    @Test
     void clientOrder_carriesTheOnboardedInstitutionAndItsDisplayName() {
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any())).thenReturn(new RemoteRoutingResponse.Accept(FIXED_NOW));
-
         subject.completeIntake(termCommand(), cgdClient());
 
-        MoneyMarketOrder saved = savedOrder();
+        MoneyMarketOrder saved = orders.only();
         assertThat(saved.getInstitutionCode()).isEqualTo(ONBOARDED_CODE);
         assertThat(saved.getCounterparty()).isEqualTo("HSBC via LOC");
     }
@@ -265,30 +361,52 @@ class RemoteRoutedOrderIntakeTest {
     @Test
     void redemptionOnAnOffboardedInstitutionWithASwitchedOffNotice_isSent() {
         onboarded.offboard();
-        when(externalIdentityGateway.resolveHubSidePortfolioNumber(CLIENT_LE, CLIENT_PORTFOLIO, HUB_LE))
-                .thenReturn(Optional.of(RESOLVED_HUB_PORTFOLIO));
-        when(remoteRoutingGateway.route(any())).thenReturn(new RemoteRoutingResponse.Accept(FIXED_NOW));
-
         IntakeUseCase.Result result = subject.completeIntake(onCallRedemptionCommand(), cgdClient());
 
         assertThat(result.status()).isEqualTo(OrderStatus.ROUTED);
-        ArgumentCaptor<RemoteRoutingRequest> requestCaptor = ArgumentCaptor.forClass(RemoteRoutingRequest.class);
-        verify(remoteRoutingGateway).route(requestCaptor.capture());
-        assertThat(requestCaptor.getValue().clientCounterpartyAccount()).isEqualTo("CGD-HSBC-OC");
+        assertThat(gateway.requests()).hasSize(1);
+        assertThat(gateway.requests().getFirst().clientCounterpartyAccount()).isEqualTo("CGD-HSBC-OC");
     }
 
     private void assertRejectedWithoutLegA(IntakeUseCase.Result result, String reason) {
         assertThat(result.status()).isEqualTo(OrderStatus.REJECTED);
-        assertThat(savedOrder().getRejectionReason()).startsWith("Routing failure").contains(reason);
-        assertThat(savedOrder().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
-        verify(remoteRoutingGateway, never()).route(any());
-        verify(externalIdentityGateway, never()).resolveHubSidePortfolioNumber(any(), any(), any());
+        assertThat(orders.only().getRejectionReason()).startsWith("Routing failure").contains(reason);
+        assertThat(orders.only().getRejectionOrigin()).isEqualTo(RejectionOrigin.ROUTING_FAILURE);
+        assertThat(accountResolutionsInsideUnitOfWork).isEmpty();
+        assertNothingToSend();
+        assertAuditedAsRefused(result);
     }
 
-    private MoneyMarketOrder savedOrder() {
-        ArgumentCaptor<MoneyMarketOrder> captor = ArgumentCaptor.forClass(MoneyMarketOrder.class);
-        verify(orderRepository).save(captor.capture());
-        return captor.getValue();
+    private void assertNothingToSend() {
+        assertThat(outbox.rows()).isEmpty();
+        assertThat(gateway.requests()).isEmpty();
+    }
+
+    private void assertAuditedAsRefused(IntakeUseCase.Result result) {
+        assertThat(audit.entries())
+                .containsExactly(new RecordingAuditLogger.Entry(
+                        result.orderId(), "ORDER_ROUTING_REJECTED", "PORTFOLIO_MANAGEMENT"));
+    }
+
+    private void legBExecutes(RoutingId routingId) {
+        MoneyMarketOrder stored =
+                orders.all().stream()
+                        .filter(o -> routingId.equals(o.getRoutingId()))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("leg B found no client-side order"));
+        stored.markRouted(routingId, FIXED_NOW);
+        stored.propagateExecutionFromHub(
+                new ExecutionDetails(
+                        new BigDecimal("3.5"),
+                        "HSBC",
+                        "HSBC",
+                        FIXED_NOW,
+                        new DealingReference("DL-1"),
+                        new ContractNumber("CT-HUB-1")),
+                stored.getCounterparty(),
+                new ContractNumber("CT-CLIENT-1"),
+                FIXED_NOW);
+        orders.save(stored);
     }
 
     private ReceiveOrderCommand onCallRedemptionCommand() {

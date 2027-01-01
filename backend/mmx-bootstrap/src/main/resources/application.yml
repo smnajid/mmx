@@ -9,6 +9,10 @@ spring:
       maximum-pool-size: 10
       connection-timeout: 30000
   jpa:
+    # A persistence session lasts one transaction, not one web request. With a request-wide session the pooled
+    # connection stays held during the leg-A call, and the locked read that applies the hub's answer can return
+    # the order cached before a leg-B outcome and overwrite it.
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
@@ -16,6 +20,12 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
+  task:
+    scheduling:
+      pool:
+        # One thread per @Scheduled relay (back-office, on-call, institution, routing outcome, leg-A resend),
+        # so that a relay waiting on a remote call does not delay the others. Raise it with a new relay.
+        size: 5
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -55,7 +65,7 @@ mmx:
     code: LODH
   routing:
     # How long a client-side order may await its TradingHub before the wait is shown as overdue
-    # (RECEIVED = leg A, a synchronous call; ROUTED = leg B, a hub trader). Presentational only:
+    # (RECEIVED = leg A, not yet answered by the hub; ROUTED = leg B, a hub trader). Presentational only:
     # nothing transitions, retries or is emitted. Applies to local routing too.
     awaiting-hub:
       received-overdue-after: PT5M
@@ -66,6 +76,14 @@ mmx:
     outbox:
       relay-enabled: true
       max-publish-attempts: 5
+      poll-interval-ms: 1000
+  leg-a:
+    outbox:
+      # Client deployments only. An unanswered leg-A request is resent with no limit: after
+      # min(initial * 2^(attempts-1), max). The initial value stays above the 10s request timeout.
+      relay-enabled: true
+      initial-backoff-ms: 15000
+      max-backoff-ms: 60000
       poll-interval-ms: 1000
   oncall:
     kafka:

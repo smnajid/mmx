@@ -1,9 +1,11 @@
 package com.mmx.order.adapter.out.persistence.repository;
 
 import com.mmx.order.adapter.out.persistence.entity.OrderEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,6 +18,11 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface SpringDataOrderRepository extends JpaRepository<OrderEntity, UUID> {
+
+    /** {@code SELECT ... FOR UPDATE}: the row stays locked until the calling transaction ends. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM OrderEntity o WHERE o.id = :id")
+    Optional<OrderEntity> findByIdForUpdate(@Param("id") UUID id);
 
     Optional<OrderEntity> findByExternalOrderReference(String externalOrderReference);
 
