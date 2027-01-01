@@ -1,4 +1,4 @@
-Status: needs-triage
+Status: resolved (in `oncall-currency-picker`)
 Kind: correctness
 Found: 2026-12-19 in chore/agent-guardrails (the new `no-restricted-syntax` lint rule flagged it)
 
@@ -19,3 +19,9 @@ class as the grant-client-picker escape ("the UI hard-codes reference data the s
 
 Offer the managed currencies as a picker, with no hard-coded default. Trader-visible UX change:
 needs an OpenSpec change. Remove the `eslint-disable-next-line` on the `'EUR'` line when fixed.
+
+## Comments
+
+- 2027-01-01 (`oncall-currency-picker`): fixed. The Add rate form offers the hub's active managed
+  currencies with none preselected, and the `eslint-disable` line is gone. The server still accepts an
+  unmanaged currency on add: see `oncall-rate-server-currency-check.md`.

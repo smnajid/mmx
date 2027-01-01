@@ -1,7 +1,11 @@
 import { DecimalPipe } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import {
+  CurrencySettingsApiService,
+  ManagedCurrency,
+} from '../../core/api/currency-settings-api.service';
 import {
   AddOnCallRateRequest,
   OnCallNoticePeriod,
@@ -73,13 +77,21 @@ const NOTICE_PERIODS: OnCallNoticePeriod[] = ['24H', '48H'];
           <form class="settings-form-grid" (ngSubmit)="submitAdd()">
             <label class="settings-field">
               <span class="settings-field__label">Currency</span>
-              <input
-                class="settings-input"
-                type="text"
+              <select
+                class="settings-select"
                 [(ngModel)]="addForm.currency"
                 name="currency"
                 required
-              />
+                [disabled]="!currencies()?.length"
+              >
+                <option value="" disabled>Select…</option>
+                @for (c of currencies(); track c.code) {
+                  <option [value]="c.code">{{ c.code }}</option>
+                }
+                @if (currencies() && addForm.currency && !isOffered(addForm.currency)) {
+                  <option [value]="addForm.currency" disabled>{{ addForm.currency }} — not active</option>
+                }
+              </select>
             </label>
             <label class="settings-field">
               <span class="settings-field__label">Notice period</span>
@@ -110,6 +122,16 @@ const NOTICE_PERIODS: OnCallNoticePeriod[] = ['24H', '48H'];
                 required
               />
             </label>
+            @if (currencyError()) {
+              <p class="settings-error settings-form-note" role="alert">{{ currencyError() }}</p>
+            } @else if (currencies() === null) {
+              <p class="settings-state settings-form-note">Loading currencies…</p>
+            } @else if (currencies()?.length === 0) {
+              <p class="settings-state settings-form-note">
+                No active managed currency. Add or reactivate one in
+                <a routerLink="/settings/currencies">Currencies settings</a>.
+              </p>
+            }
             <div class="settings-form-actions">
               <button type="submit" class="btn-primary" [disabled]="busy() || !canSubmitAdd()">
                 Add rate
@@ -210,6 +232,7 @@ const NOTICE_PERIODS: OnCallNoticePeriod[] = ['24H', '48H'];
       align-items: end;
     }
 
+    .settings-form-note,
     .settings-form-actions {
       grid-column: 1 / -1;
     }
@@ -272,6 +295,7 @@ export class OnCallRateSettingsComponent implements OnInit {
 
   private readonly api = inject(OnCallRateSettingsApiService);
   private readonly institutionApi = inject(InstitutionSettingsApiService);
+  private readonly currencyApi = inject(CurrencySettingsApiService);
   protected readonly trader = inject(TraderContextService);
 
   readonly institutions = signal<Institution[]>([]);
@@ -281,19 +305,29 @@ export class OnCallRateSettingsComponent implements OnInit {
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   readonly success = signal<string | null>(null);
+  readonly currencies = signal<ManagedCurrency[] | null>(null);
+  readonly currencyError = signal<string | null>(null);
 
   private readonly openCurvePoints = signal<ReadonlySet<string>>(new Set());
   private readonly selectedCurvePointKey = signal<string | null>(null);
 
   addForm: AddOnCallRateRequest = {
-    // eslint-disable-next-line no-restricted-syntax -- pre-existing; see .scratch/architecture-deepening/candidates/oncall-currency-free-text.md
-    currency: 'EUR',
+    currency: '',
     noticePeriod: '24H',
     rate: 0,
     valueDate: new Date().toISOString().slice(0, 10),
   };
 
   readonly reviewTree = computed(() => groupOnCallRateSegmentsForReview(this.segments()));
+
+  constructor() {
+    const isTrader = computed(() => this.trader.isTrader());
+    effect(() => {
+      if (isTrader()) {
+        untracked(() => this.loadCurrencies());
+      }
+    });
+  }
 
   ngOnInit(): void {
     this.institutionApi.list(this.trader.traderId()).subscribe({
@@ -321,11 +355,15 @@ export class OnCallRateSettingsComponent implements OnInit {
 
   canSubmitAdd(): boolean {
     return (
-      !!this.addForm.currency.trim() &&
+      this.isOffered(this.addForm.currency) &&
       this.addForm.rate > 0 &&
       !!this.addForm.valueDate &&
       !!this.selectedInstitutionCode()
     );
+  }
+
+  isOffered(code: string): boolean {
+    return !!this.currencies()?.some((c) => c.code === code);
   }
 
   submitAdd(): void {
@@ -434,6 +472,20 @@ export class OnCallRateSettingsComponent implements OnInit {
       case 'CANCELED':
         return 'status-badge status-badge--canceled';
     }
+  }
+
+  private loadCurrencies(): void {
+    this.currencies.set(null);
+    this.currencyError.set(null);
+    this.currencyApi.list(this.trader.traderId()).subscribe({
+      next: (list) =>
+        this.currencies.set(
+          list.filter((c) => c.active).sort((a, b) => a.code.localeCompare(b.code))
+        ),
+      error: (err) => {
+        this.currencyError.set(err?.error?.message ?? err?.message ?? 'Failed to load currencies');
+      },
+    });
   }
 
   private loadSegments(institutionCode: string): void {
