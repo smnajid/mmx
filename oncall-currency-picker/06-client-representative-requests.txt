@@ -1,0 +1,7 @@
+Every /api request after loading /settings/oncall-rates as PAR ClientRepresentative:
+GET /api/v1/session/scopes
+GET /api/v1/settings/institutions
+GET /api/v1/settings/institutions/BPVL-01/oncall-rates
+
+Requests to /api/v1/settings/currencies: 0
+Control, same listener filter in the Trader views of this run: 3 GET /api/v1/settings/currencies

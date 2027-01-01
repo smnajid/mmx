@@ -1,0 +1,6 @@
+POST /api/v1/settings/institutions/BBVA-01/oncall-rates
+X-User-Id: demo-trader
+{"currency":"USD","noticePeriod":"24H","rate":1.2345,"valueDate":"2027-01-01"}
+
+201
+{"currency":"USD","noticePeriod":"24H","rate":1.2345,"valueDate":"2027-01-01","status":"PENDING_CONFIRMATION"}

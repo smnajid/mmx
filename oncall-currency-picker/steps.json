@@ -1,0 +1,94 @@
+[
+  {
+    "n": 1,
+    "scenario": "Only active currencies offered, none preselected",
+    "evidence": "02-no-preselection.png",
+    "expected": {
+      "options": [
+        "EUR",
+        "USD"
+      ],
+      "selected": "Select…",
+      "addRateDisabled": true,
+      "chfOffered": false
+    },
+    "observed": {
+      "options": [
+        "EUR",
+        "USD"
+      ],
+      "selected": "Select…",
+      "value": "",
+      "addRateDisabled": true,
+      "chfOffered": false,
+      "rate": "1.2345",
+      "valueDate": "2027-01-01"
+    },
+    "result": "PASS"
+  },
+  {
+    "n": 2,
+    "scenario": "Chosen currency sent, pending segment, selection kept",
+    "evidence": "03-rate-added.png, 03-add-request.txt",
+    "expected": {
+      "currency": "USD",
+      "status": "PENDING_CONFIRMATION",
+      "row": "Pending confirmation",
+      "selectionAfter": "USD"
+    },
+    "observed": {
+      "institution": "BBVA-01",
+      "segmentsBefore": 0,
+      "httpStatus": 201,
+      "currency": "USD",
+      "status": "PENDING_CONFIRMATION",
+      "row": "2027-01-01 Open 1.2345 PENDING CONFIRMATION CANCEL",
+      "selectionAfter": "USD"
+    },
+    "result": "PASS"
+  },
+  {
+    "n": 3,
+    "scenario": "Curve point in a non-active currency, then recovery",
+    "evidence": "04-not-active.png, 05-recovered.png",
+    "expected": {
+      "selected": "CHF — not active",
+      "optionDisabled": true,
+      "addRateDisabled": true,
+      "afterEUR": {
+        "value": "EUR",
+        "addRateEnabled": true
+      }
+    },
+    "observed": {
+      "selected": "CHF — not active",
+      "optionDisabled": true,
+      "addRateDisabled": true,
+      "afterEUR": {
+        "value": "EUR",
+        "addRateEnabled": true
+      }
+    },
+    "result": "PASS"
+  },
+  {
+    "n": 4,
+    "scenario": "ClientRepresentative: no form, no currency request",
+    "evidence": "06-client-representative.png, 06-client-representative-requests.txt",
+    "expected": {
+      "scope": "PAR:CLIENT_REPRESENTATIVE",
+      "forms": 0,
+      "addRateButtons": 0,
+      "currencyRequests": 0
+    },
+    "observed": {
+      "scope": "PAR:CLIENT_REPRESENTATIVE",
+      "forms": 0,
+      "addRateButtons": 0,
+      "currencyRequests": 0,
+      "apiRequests": 3,
+      "traderControl": 3
+    },
+    "result": "PASS"
+  }
+]

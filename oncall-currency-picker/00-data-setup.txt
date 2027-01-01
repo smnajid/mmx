@@ -1,0 +1,6 @@
+currencies before: CHF:active EUR:active USD:active
+POST /settings/currencies/CHF/disable -> 200
+GET /settings/currencies -> CHF:inactive EUR:active USD:active
+cancel added segment 02438ffe-1c4a-4098-9ccf-23b87640a1e6 on BBVA-01 -> 200 CANCELED
+POST /settings/currencies/CHF/enable -> 200
+currencies after: CHF:active EUR:active USD:active (restored)
