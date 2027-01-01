@@ -475,6 +475,7 @@ export class OnCallRateSettingsComponent implements OnInit {
   }
 
   private loadCurrencies(): void {
+    this.currencies.set(null);
     this.currencyError.set(null);
     this.currencyApi.list(this.trader.traderId()).subscribe({
       next: (list) =>

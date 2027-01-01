@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -41,6 +41,7 @@ function offeredCurrencies(root: HTMLElement): string[] {
 describe('OnCallRateSettingsComponent', () => {
   let fixture: ComponentFixture<OnCallRateSettingsComponent>;
   let http: HttpTestingController;
+  let isTrader: WritableSignal<boolean>;
 
   const HSBC: Institution = { institutionCode: 'HSBC-01', displayName: 'HSBC', active: true, closedToNewBusiness: false };
   const CITI: Institution = { institutionCode: 'CITI-01', displayName: 'Citi', active: true, closedToNewBusiness: false };
@@ -79,6 +80,7 @@ describe('OnCallRateSettingsComponent', () => {
   };
 
   beforeEach(async () => {
+    isTrader = signal(true);
     await TestBed.configureTestingModule({
       imports: [OnCallRateSettingsComponent],
       providers: [
@@ -89,7 +91,7 @@ describe('OnCallRateSettingsComponent', () => {
           provide: TraderContextService,
           useValue: {
             traderId: () => 'trader-test',
-            isTrader: () => true,
+            isTrader: () => isTrader(),
             isClientRepresentative: () => false,
           },
         },
@@ -263,16 +265,17 @@ describe('OnCallRateSettingsComponent', () => {
 
   it('expanding a curve point syncs add form and applies selected highlight', async () => {
     loadSegmentsForTree([pendingSegment, validSegment]);
-    const eurDetails = reviewTree().querySelector(
-      '.settings-review-tree__curve-point'
-    ) as HTMLDetailsElement;
-    eurDetails.open = true;
-    eurDetails.dispatchEvent(new Event('toggle'));
-    fixture.detectChanges();
 
-    expect(eurDetails.classList.contains('settings-review-tree__curve-point--selected')).toBe(true);
+    await expandCurvePoint('USD · 48H');
 
-    await settle();
+    const selected = reviewTree().querySelectorAll('.settings-review-tree__curve-point--selected');
+    expect(selected.length).toBe(1);
+    expect(selected[0].textContent).toContain('USD · 48H');
+    expect(currencySelect(fixture.nativeElement).value).toBe('USD');
+    expect(noticePeriodValue()).toBe('48H');
+
+    await expandCurvePoint('EUR · 24H');
+
     expect(currencySelect(fixture.nativeElement).value).toBe('EUR');
     expect(noticePeriodValue()).toBe('24H');
   });
@@ -310,14 +313,14 @@ describe('OnCallRateSettingsComponent', () => {
 
   it('keeps a curve point opened before the currencies have loaded', async () => {
     openPage();
-    loadSegmentsForTree([pendingSegment]);
-    await expandCurvePoint('EUR · 24H');
+    loadSegmentsForTree([validSegment]);
+    await expandCurvePoint('USD · 48H');
 
     flushCurrencies(CURRENCIES);
     await settle();
 
-    expect(selectedCurrencyText()).toBe('EUR');
-    expect(noticePeriodValue()).toBe('24H');
+    expect(selectedCurrencyText()).toBe('USD');
+    expect(noticePeriodValue()).toBe('48H');
   });
 
   it('displays sentinel end date as Open in segment rows', () => {
@@ -451,6 +454,27 @@ describe('OnCallRateSettingsComponent', () => {
     expect(reviewTree().textContent).toContain('USD · 48H');
   });
 
+  it('offers no earlier list while the currencies are requested again, nor after that fails', async () => {
+    await settle();
+    await enterRateAndValueDate();
+    await chooseCurrency('USD');
+    loadSegmentsForTree([pendingSegment]);
+
+    isTrader.set(false);
+    fixture.detectChanges();
+    isTrader.set(true);
+    await settle();
+
+    expect(addCard().textContent).toContain('Loading currencies…');
+    await expectNoCurrencyCanBeChosen();
+
+    http.expectOne(CURRENCIES_URL).flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+
+    expect(addCard().querySelector('[role="alert"]')).not.toBeNull();
+    await expectNoCurrencyCanBeChosen();
+  });
+
   it.each([
     ['empty', []],
     ['only inactive', [currency('JPY', false)]],
@@ -549,6 +573,18 @@ describe('OnCallRateSettingsComponent ClientRepresentative', () => {
     fixture.detectChanges();
 
     expect(offeredCurrencies(fixture.nativeElement)).toEqual(['CHF', 'EUR', 'USD']);
+    http.verify();
+  });
+
+  it('does not request the currencies again when an unchanged Trader role is re-bound', async () => {
+    const scope = signal({ role: 'TRADER' });
+    const { http, fixture } = await openPageWithScope(() => scope().role === 'TRADER');
+    http.expectOne(CURRENCIES_URL).flush(CURRENCIES);
+
+    scope.set({ role: 'TRADER' });
+    fixture.detectChanges();
+
+    http.expectNone(CURRENCIES_URL);
     http.verify();
   });
 
