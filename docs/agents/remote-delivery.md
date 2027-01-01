@@ -72,8 +72,11 @@ with the VM up:
 2. `scripts/vm-idle-guard.sh` on the VM (systemd timer, every 5 min): no login, no build,
    no stack, no lease, for 15 minutes → it asks the workflow to deallocate. The Claude
    remote agent (`~/.claude/remote/srv/<hash>/server`) does not count as work: it starts at
-   boot and never exits, so counting it would hold the VM up for ever.
-   `scripts/test-vm-guard-probe.sh` covers that distinction.
+   boot and never exits, so counting it would hold the VM up for ever. A Claude CLI
+   session counts only while it is active: a transcript write in the last 30 minutes
+   (`MMX_CLAUDE_IDLE_MIN`), or a command still running. So a forgotten session lets the
+   VM go about 45 minutes after its last activity; take a lease if a session must wait
+   longer than that. `scripts/test-vm-guard-probe.sh` covers these distinctions.
 3. Automation Account `azure-vm1-autostop`, runbook `StopDevVmDeallocate`, schedule
    `EveryTwoHours`, in resource group `devenv`. It runs outside the guest OS.
 

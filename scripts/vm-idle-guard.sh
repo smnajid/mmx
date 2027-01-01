@@ -34,7 +34,12 @@ if [[ -f "$LEASE_FILE" ]] && (( $(date +%s) < $(cat "$LEASE_FILE" 2>/dev/null ||
 fi
 
 # --- What counts as work ------------------------------------------------------
-# A build, a test run or a Claude CLI session means work in flight.
+# A build, a test run or an ACTIVE Claude CLI session means work in flight.
+#
+# A session is active while its transcript is being written, or while it runs a
+# command (a long one writes nothing until it ends). A session left open in tmux
+# or behind a closed laptop is neither, and must not hold the VM up. If there is
+# no transcript to read, assume active: keeping the VM is the safe mistake.
 #
 # The Claude remote agent does NOT: `~/.claude/remote/srv/<hash>/server --serve`
 # and `--bridge` are started at boot and never exit, so a bare `claude` match
@@ -42,6 +47,8 @@ fi
 # and this guard never deallocates anything — the one layer that was meant to
 # reclaim an abandoned session. Match the work, skip the daemon.
 WORK_PATTERN="${MMX_WORK_PATTERN:-claude|[m]vn |maven|mmx-start|mmx-cross-org-start}"
+CLAUDE_IDLE_MIN="${MMX_CLAUDE_IDLE_MIN:-30}"      # minutes without a transcript write
+CLAUDE_PROJECTS_DIR="${MMX_CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
 
 # Override with a fixture file (one "<pid> <args>" per line) to test the filter.
 proc_scan() {
@@ -49,7 +56,22 @@ proc_scan() {
     cat "$MMX_PROC_SCAN_FILE"
   else
     pgrep -af "$WORK_PATTERN" 2>/dev/null || true
+    # Commands a session is running: shells that are its direct children. Their
+    # command line need not match WORK_PATTERN.
+    local sessions
+    sessions="$(pgrep -x claude 2>/dev/null | paste -sd, - || true)"
+    if [[ -n "$sessions" ]]; then
+      pgrep -ax -P "$sessions" 'bash|zsh|sh|dash' 2>/dev/null || true
+    fi
   fi
+}
+
+claude_sessions_quiet() {
+  local newest
+  newest="$(find "$CLAUDE_PROJECTS_DIR" -name '*.jsonl' -printf '%T@\n' 2>/dev/null \
+            | sort -n | tail -1 || true)"
+  [[ -n "$newest" ]] || return 1
+  (( $(date +%s) - ${newest%.*} >= CLAUDE_IDLE_MIN * 60 ))
 }
 
 # Prints the first process that means real work, or returns 1 when there is none.
@@ -57,12 +79,19 @@ proc_scan() {
 # holding this pattern would itself carry "claude" on its command line and show
 # up in the very scan it filters.
 busy_process() {
-  local line
+  local line quiet=""
+  if claude_sessions_quiet; then quiet=1; fi
   while read -r line; do
     [[ -n "$line" ]] || continue
     case "$line" in
       */.claude/remote/*) continue ;;
     esac
+    # The session itself, or its MCP helper (`--context claude-code`).
+    if [[ -n "$quiet" ]]; then
+      case "${line#* }" in
+        claude|claude\ *|*/claude|*/claude\ *|*/claude/cli.js*|*"serena start-mcp-server"*) continue ;;
+      esac
+    fi
     printf '%s\n' "$line"
     return 0
   done < <(proc_scan)
