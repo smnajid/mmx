@@ -20,7 +20,8 @@ Review for, in priority order:
 3. **Contract parity**: code ↔ openapi.yaml ↔ api-v1.md ↔ frontend usage; generated code not hand-edited.
    `npm run lint` already fails on server-owned codes (LegalEntity, institution, currency) used as
    data in TS. Flag what it cannot see: a new `eslint-disable … no-restricted-syntax` without a
-   sound reason, and such values hard-coded in HTML templates or in shapes the rule misses.
+   sound reason, such values hard-coded in HTML templates or in shapes the rule misses, and a
+   free-text input for a code the server owns (it must be a picker fed by the server).
 4. **Architecture**: hexagonal direction, controllers thin (port.in + exception only), rules in application.
 5. **Tests**: each behaviour has a test at the narrowest level; exactly one category tag per class;
    tests that would pass for the wrong reason. Outside mmx-domain/mmx-application (no mutation check
