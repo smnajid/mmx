@@ -18,14 +18,19 @@ info:
 
     `POST /api/v1/cross-org/routed-orders` carries the CGEG-resolved hub-side `portfolioNumber`
     (trusted, not revalidated), a hub-native `institutionCode`, the CGEG-minted `routingId`, the
-    client's `clientCounterpartyAccount` snapshot, and the order fields. For a Subscription or
-    Increase the hub validates `(institution, currency, tenor|noticePeriod)` against the originating
-    client's grant in-process and rejects a hub institution closed to new business; a Decrease or
-    Redemption skips both checks. Every operation requires the hub institution's counterparty account
+    client's `clientCounterpartyAccount` snapshot, and the order fields. Every operation is refused
+    when the value date is before the hub's current date (UTC) or the institution is unknown. For a
+    Subscription or Increase the hub validates `(institution, currency, tenor|noticePeriod)` against
+    the originating client's grant in-process and rejects a hub institution closed to new business; a
+    Decrease or Redemption skips both checks, but still needs a grant for `(institution, currency)` in
+    some state. Every operation requires the hub institution's counterparty account
     for the OrderType. It then returns accept (hub-side order created + leg-B
     `ACCEPTED` outbox row committed same-tx) or reject (routing-failure; no hub-side order, no leg-B
-    event). The cross-boundary idempotency key is `(originatingLegalEntityCode, routingId)`; a retry
-    that collides on the partial unique index resolves idempotently to the existing accept.
+    event). The cross-boundary idempotency key is `(originatingLegalEntityCode, routingId)`: the hub
+    keeps its first decision, accept or refusal, for that key. A repeat of an accepted request gets
+    the same accept, even after the value date; a repeat of a refused request gets the same `422`
+    with the original reason, even if the cause was corrected. `400`, `401`, `403` and `5xx` are not
+    decisions and are not remembered.
 
     ## Thin-client reference-data reads
 
@@ -55,22 +60,30 @@ paths:
       summary: Accept a cross-org routed order (leg A inbound)
       description: |
         Leg-A synchronous handshake. The proven `originatingLegalEntityCode` is bound from the
-        transport credential (NOT the payload). For a Subscription or Increase the hub validates the
-        grant against its own reference data and rejects a hub institution closed to new business;
-        Decrease and Redemption skip both checks. Every operation requires the hub institution's
-        counterparty account for the OrderType. On success it creates the hub-side order in `RECEIVED`, commits a leg-B `ACCEPTED`
-        outbox row in the same transaction, and returns accept. On a grant/currency/tenor validation
-        failure it returns reject, creates no hub-side order, and emits no leg-B event (the reject is
-        HTTP-only). Idempotent on `(originatingLegalEntityCode, routingId)`: a leg-A retry that
-        collides with an existing hub-side order resolves to the same accept.
+        transport credential (NOT the payload). Every operation is refused when the value date is
+        before the hub's current date (UTC) or the institution is unknown. For a Subscription or
+        Increase the hub validates the grant against its own reference data and rejects a hub
+        institution closed to new business; Decrease and Redemption skip both checks, but still need a
+        grant for `(institution, currency)` in some state. Every operation requires the hub
+        institution's counterparty account for the OrderType. On success it creates the hub-side order
+        in `RECEIVED`, commits a leg-B `ACCEPTED` outbox row in the same transaction, and returns
+        accept. On a validation failure (see `422`) it returns reject, creates no hub-side order, and
+        emits no leg-B event (the reject is HTTP-only).
+
+        **One decision per routed order.** The hub keeps its first decision, accept or refusal, per
+        `(originatingLegalEntityCode, routingId)`. Every other request for that key gets that
+        decision, whether it comes later or at the same moment. A repeat of an accepted request gets
+        the same accept, even after the value date; a repeat of a refused request gets the same `422`
+        with the original reason, even if the cause was corrected. `400`, `401`, `403` and `5xx` are
+        not decisions and are not remembered: a later request is evaluated afresh.
 
         **Resending and answers.** Only `200` and `422` are answers. After any other status, a
         timeout or a lost connection, the client-side order stays `RECEIVED` and the client resends
         the identical request, with the same `routingId`, at any later time until it is answered,
         with no limit on attempts or elapsed time. It also stops if a leg-B outcome moves the
         client-side order out of `RECEIVED` first. For a request it has already accepted, the hub
-        returns the same accept even when the hub-side order is already terminal, and does not change
-        that order.
+        returns the same accept even when the hub-side order is already terminal or the value date
+        has passed, and does not change that order.
 
         The supplied `portfolioNumber` is the CGEG-resolved hub-side account; the hub trusts it and
         performs no account-existence or account-ownership check.
@@ -93,12 +106,15 @@ paths:
                 $ref: "#/components/schemas/RoutedOrderAcceptResponse"
         "422":
           description: |
-            Routing-failure reject — the `(institution, currency, tenor|noticePeriod)` tuple is not
-            granted to the proven originating client (Subscription/Increase), the hub institution is
-            closed to new business (Subscription/Increase), or the hub institution lacks the
-            counterparty account for the OrderType. No hub-side order is created and no leg-B event
-            is emitted; the client deployment closes `Received → Rejected` from this HTTP response
-            directly. (Membership failures are NOT returned here — they are `403`.)
+            Routing-failure reject — the value date is before the hub's current date (UTC) (every
+            operation), the institution is unknown, the `(institution, currency, tenor|noticePeriod)`
+            tuple is not granted to the proven originating client (Subscription/Increase), no grant
+            for `(institution, currency)` exists in any state (Decrease/Redemption), the hub
+            institution is closed to new business (Subscription/Increase), or the hub institution
+            lacks the counterparty account for the OrderType. No hub-side order is created and no
+            leg-B event is emitted; the client deployment closes `Received → Rejected` from this HTTP
+            response directly. The refusal is final: a repeat gets it again, with the original reason.
+            (Membership failures are NOT returned here — they are `403`.)
           content:
             application/json:
               schema:
@@ -468,7 +484,11 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: Routing-failure reason (grant/currency/tenor violation, or non-membership).
+          description: >
+            Routing-failure reason: value date before the hub's current date (UTC), unknown
+            institution, grant/currency/tenor violation, hub institution closed to new business, or
+            missing hub counterparty account. A repeat of a refused request carries the original
+            reason.
 
     CrossOrgCurrencyResponse:
       type: object

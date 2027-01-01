@@ -41,31 +41,40 @@ and (Subscription/Increase) the tenor/notice period is within its effective enab
 counterparty account for the OrderType exists. A failure rejects the client-side order synchronously
 as a routing failure and nothing is sent.
 
-- **Accept (`200`)**: for a **Subscription or Increase** the hub validates `(institution, currency,
-  tenor|noticePeriod)` against the originating client's grant in-process and requires the hub
-  institution to be open to new business; a **Decrease or Redemption** skips both checks (it is
-  accepted on a revoked grant). For **every** operation the hub institution must hold the
+- **Accept (`200`)**: for **every** operation the value date must not be before the hub's current
+  date (UTC) and the institution must be known. For a **Subscription or Increase** the hub validates
+  `(institution, currency, tenor|noticePeriod)` against the originating client's grant in-process and
+  requires the hub institution to be open to new business; a **Decrease or Redemption** skips both
+  checks (it is accepted on a revoked grant), but still needs a grant for `(institution, currency)` in
+  some state. For **every** operation the hub institution must hold the
   counterparty account for the OrderType. The hub stores `clientCounterpartyAccount` read-only on the
   hub-side order (checking only its presence), creates the hub-side order in `RECEIVED`, commits a leg-B
   `ACCEPTED` outbox row in the **same transaction**, and returns `outcome = ACCEPTED` with the proven
   `originatingLegalEntityCode`, `routingId`, and `acceptedAt`.
-- **Reject (`422`)**: a routing-failure (grant/currency/tenor invalid or hub institution closed to new
-  business for a Subscription/Increase, or a missing hub counterparty account). **No hub-side order is created and no leg-B event is emitted** — the
-  reject is HTTP-only. The client closes `Received → Rejected` from this response directly.
+- **Reject (`422`)**: a routing-failure: the value date is before the hub's current date (UTC) (every
+  operation), the institution is unknown, the grant/currency/tenor is invalid or the hub institution is
+  closed to new business (Subscription/Increase), no grant for `(institution, currency)` exists in any
+  state (Decrease/Redemption), or the hub counterparty account is missing. **No hub-side order is
+  created and no leg-B event is emitted** — the reject is HTTP-only. The client closes
+  `Received → Rejected` from this response directly.
 
 ### Idempotency
 
-The hub-side idempotency key is `(originatingLegalEntityCode, routingId)`, enforced by a partial
-unique index. A leg-A retry that collides with an existing hub-side order resolves to the same
-`ACCEPTED` response — no duplicate is created. `originatingLegalEntityCode` is transport-proven, so a
-buggy/hostile client can only dedupe-collide with its own prior requests.
+The hub-side idempotency key is `(originatingLegalEntityCode, routingId)`. The hub keeps its first
+decision, accept or refusal, for that key, and every other request for it gets that decision, whether
+it comes later or at the same moment. A repeat of an accepted request gets the same `ACCEPTED`
+response, even after the value date, and no duplicate is created. A repeat of a refused request gets
+the same `422` with the original reason, even if the cause was corrected. `400`, `401`, `403` and
+`5xx` are not decisions and are not remembered: a later request is evaluated afresh.
+`originatingLegalEntityCode` is transport-proven, so a buggy/hostile client can only dedupe-collide
+with its own prior requests.
 
 **Resending and answers.** Only `200` and `422` are answers. After any other status, a timeout or a
 lost connection, the client-side order stays `RECEIVED` and the client resends the identical request,
 with the same `routingId`, at any later time until it is answered, with no limit on attempts or
 elapsed time. It also stops if a leg-B outcome moves the client-side order out of `RECEIVED` first.
 For a request it has already accepted, the hub returns the same accept even when the hub-side order is
-already terminal, and does not change that order.
+already terminal or the value date has passed, and does not change that order.
 
 ### Account trust
 
@@ -96,3 +105,7 @@ early-reject and the use-case membership re-check).
 
 A routing-failure reject returns `422` with `RoutedOrderRejectResponse` (`outcome = REJECTED` +
 `reason`, echoing the proven `originatingLegalEntityCode` + `routingId`), not the error envelope.
+The `reason` names one of: value date before the hub's current date (UTC), unknown institution,
+grant/currency/tenor violation, hub institution closed to new business, or missing hub counterparty
+account. A repeat of a refused request carries the original reason. The `400`, `401` and `403` answers
+above are not decisions: the hub does not remember them.

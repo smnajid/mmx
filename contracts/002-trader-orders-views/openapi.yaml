@@ -94,6 +94,9 @@ paths:
       description: |
         Intake for Portfolio Management, idempotent on `(legalEntityCode, externalOrderReference)`.
 
+        A `REJECTED` order is final: the same `externalOrderReference` returns it again, and a new
+        attempt needs a new `externalOrderReference`.
+
         **TradingClient whose TradingHub is in another deployment.** The client deployment stores the
         order before it contacts the hub, then sends one routing request (leg A) before it answers,
         unless sending is suspended because the hub has been unreachable. In the response:

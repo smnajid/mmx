@@ -90,9 +90,11 @@ Variant-specific (optional, present per the table above): `acceptedAt` (ACCEPTED
 
 ## Routing-failure reject is HTTP-only
 
-A routing-failure reject (grant/currency/tenor invalid at the hub's `AcceptRoutedHubOrderUseCase`)
-creates **no hub-side order**, so it rides **no** leg-B event. It closes `Received → Rejected` via the
-leg-A HTTP `422` response directly. Only trader-`REJECTED` rides this channel.
+A routing-failure reject is a refusal by the hub's `AcceptRoutedHubOrderUseCase`: the value date is
+before the hub's current date (UTC), the institution is unknown or closed to new business, the grant
+does not cover the order, or the hub counterparty account is missing. It creates **no hub-side order**,
+so it rides **no** leg-B event. It closes `Received → Rejected` via the leg-A HTTP `422` response
+directly. Only trader-`REJECTED` rides this channel.
 
 ## Silence is never terminal
 

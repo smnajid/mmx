@@ -6,13 +6,13 @@ Where a test is first red only because something does not compile, also show tha
 
 ## 1. Contract first (backend)
 
-- [ ] 1.1 **[contract]** In `contracts/007-cross-org-routing/openapi.yaml`, wording only:
+- [x] 1.1 **[contract]** In `contracts/007-cross-org-routing/openapi.yaml`, wording only:
   - `POST /api/v1/cross-org/routed-orders` and the "Leg A" part of `info.description`: the hub keeps its first decision per `(originatingLegalEntityCode, routingId)`; a repeat of an accepted request gets the same accept, even after the value date; a repeat of a refused request gets the same `422` with the original reason, even if the cause was corrected; `400`, `401`, `403` and `5xx` are not decisions and are not remembered
   - `422`: add "the value date is before the hub's current date (UTC)", for every operation, and the unknown institution
   - `RoutedOrderRejectResponse.reason`: list the same causes, state that a repeat carries the original reason, and remove "or non-membership", which contradicts the `422` text
-- [ ] 1.2 **[contract]** Mirror 1.1 in `contracts/007-cross-org-routing/api-v1.md` ("Leg A", "Idempotency", "Resending and answers", "Error codes"), and replace the list of causes under "Routing-failure reject is HTTP-only" in `asyncapi-v1.md`. `asyncapi.yaml` and the JSON schemas do not change
-- [ ] 1.3 **[contract]** In `contracts/002-trader-orders-views/openapi.yaml` (`POST /api/v1/orders`) and under "1. Receive Order" in its `api-v1.md`, add that a `REJECTED` order is final: the same `externalOrderReference` returns it again, and a new attempt needs a new `externalOrderReference`
-- [ ] 1.4 **[contract]** Regenerate and compile both sides: `mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests` in `backend/`, then `npm run verify:contracts` in `frontend/`. Both succeed with no change to tracked files outside `contracts/`
+- [x] 1.2 **[contract]** Mirror 1.1 in `contracts/007-cross-org-routing/api-v1.md` ("Leg A", "Idempotency", "Resending and answers", "Error codes"), and replace the list of causes under "Routing-failure reject is HTTP-only" in `asyncapi-v1.md`. `asyncapi.yaml` and the JSON schemas do not change
+- [x] 1.3 **[contract]** In `contracts/002-trader-orders-views/openapi.yaml` (`POST /api/v1/orders`) and under "1. Receive Order" in its `api-v1.md`, add that a `REJECTED` order is final: the same `externalOrderReference` returns it again, and a new attempt needs a new `externalOrderReference`
+- [x] 1.4 **[contract]** Regenerate and compile both sides: `mvn -q -pl mmx-adapter-in-rest -am compile -DskipTests` in `backend/`, then `npm run verify:contracts` in `frontend/`. Both succeed with no change to tracked files outside `contracts/`
 
 ## 2. Hub: one decision per routed order, and the value date (backend)
 
