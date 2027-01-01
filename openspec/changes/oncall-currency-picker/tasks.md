@@ -49,6 +49,6 @@ A new worktree has no generated types: run `npm run generate:api` once first. Wo
 ## 5. Final verification
 
 - [ ] 5.1 Run full `cd backend && mvn test` — all modules green (run by CI; no backend file changes)
-- [ ] 5.2 Run `npm run test` in `frontend/` — green (includes lint)
-- [ ] 5.3 `npm run verify:contracts` and `openspec validate --all --strict` — green, with no change under `contracts/` or `backend/` in the diff
+- [x] 5.2 Run `npm run test` in `frontend/` — green (includes lint)
+- [x] 5.3 `npm run verify:contracts` and `openspec validate --all --strict` — green, with no change under `contracts/` or `backend/` in the diff
 - [ ] 5.4 On the running LODH stack, as a Trader on `LOC` at `/settings/oncall-rates`: nothing is preselected, the options match the active entries on `/settings/currencies`, a rate can be added with a chosen currency, and after deactivating a currency its curve point shows it as not active (reactivate it afterwards)
