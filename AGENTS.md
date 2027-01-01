@@ -65,6 +65,8 @@ cd backend && mvn test -Dgroups=e2e                       # Kafka / full-workflo
 
 Use OpenSpec for spec-driven work: propose a change (`/opsx:propose` or `/opsx:new`), implement from `tasks.md` (`/opsx:apply`), and merge into `openspec/specs/` (`/opsx:archive`). CLI: `openspec validate`, `openspec status --json`. Project context and task-generation rules live in `openspec/config.yaml`.
 
+**Never open a PR just to archive a change.** Archive it in the change's own PR, as the last commit once every task is ticked and CI is green. If that PR is already merged, put the archive commit in the next PR that goes out.
+
 ## Planning by size
 
 Pick the lightest path that fits. The default is the first row. When a request looks like a heavier row, **suggest** that path to the user and go with their answer; never start a heavier path unasked.

@@ -289,10 +289,13 @@ Run `gh pr checks <url> --watch --fail-fast` with `run_in_background: true` and 
   implementer (fresh spawn, rule 10) under strict TDD, commit (rule 6), push, and watch again. After two
   red rounds, stop fixing: comment the failure on the PR, log it, and report it.
 - Green: tick the full `mvn test` task only if the three backend CI jobs (fast, integration, e2e) are
-  green (the frontend job confirms the P5 frontend run); commit and push the tick.
+  green (the frontend job confirms the P5 frontend run). If every task is then ticked, archive in this same
+  PR, never in a separate one: `openspec archive <change> --yes`, then `openspec validate --all --strict`.
+  Commit the tick and the archive (rule 6), push, and point the PR body's spec link at the archived folder.
+  If a task is still open, push only the tick and say in the final message that the change is not archived.
 
 Then end the run with one message: the PR URL, "ready for your merge (G2)", and the count of items under
 "Decisions for you". Suggest the user-started next steps: `/retro` after merge (its primary source is
-`$MAIN/.scratch/orchestrate/<change>/log.md`, especially the FRICTION lines), `/opsx:archive <change>`, and, if
+`$MAIN/.scratch/orchestrate/<change>/log.md`, especially the FRICTION lines) and, if
 tidiness candidates were filed, `/improve-codebase-architecture <area>`. After merge, the worktree can go:
 `git worktree remove .claude/worktrees/<change>` from `$MAIN` (git refuses if it holds uncommitted work).
