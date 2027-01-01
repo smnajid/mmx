@@ -43,7 +43,7 @@ A new worktree has no generated types: run `npm run generate:api` once first. Wo
 
 ## 4. Candidate (docs)
 
-- [ ] 4.1 **[docs]** In `.scratch/architecture-deepening/candidates/oncall-currency-free-text.md`, set `` Status: resolved (in `oncall-currency-picker`) `` and add a dated `## Comments` entry: fixed by the picker, while the server still accepts an unmanaged currency. `docs/agents/issue-tracker.md` defines no closing step, so this follows `scheduling-shared-relay-thread.md`. Verify with `grep -n '^Status:'` on the file
+- [x] 4.1 **[docs]** In `.scratch/architecture-deepening/candidates/oncall-currency-free-text.md`, set `` Status: resolved (in `oncall-currency-picker`) `` and add a dated `## Comments` entry: fixed by the picker, while the server still accepts an unmanaged currency. `docs/agents/issue-tracker.md` defines no closing step, so this follows `scheduling-shared-relay-thread.md`. Verify with `grep -n '^Status:'` on the file
 - [x] 4.2 **[orchestrator]** Add one line to the checklist in `.claude/agents/independent-reviewer.md`: flag a free-text input for a code the server owns (approved at G1)
 
 ## 5. Final verification
