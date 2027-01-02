@@ -76,5 +76,5 @@ Where a test is first red only because something does not compile, also show tha
 
 ## 6. Final verification
 
-- [ ] 6.1 Run full `cd backend && mvn test` — all modules green
+- [x] 6.1 Run full `cd backend && mvn test` — all modules green
 - [x] 6.2 Run `openspec validate --all --strict` — green
