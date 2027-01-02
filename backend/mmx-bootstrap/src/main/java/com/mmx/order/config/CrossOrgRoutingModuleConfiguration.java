@@ -16,6 +16,8 @@ import com.mmx.order.adapter.out.messaging.RoutingOutcomeErrorHandlers;
 import com.mmx.order.adapter.out.messaging.RoutingOutcomeOutboxAdapter;
 import com.mmx.order.adapter.out.messaging.repository.SpringDataLegARequestOutboxRepository;
 import com.mmx.order.adapter.out.persistence.JpaCrossOrgMembershipAdapter;
+import com.mmx.order.adapter.out.persistence.JpaRoutedOrderDecisions;
+import com.mmx.order.adapter.out.persistence.repository.SpringDataRoutedOrderDecisionRepository;
 import com.mmx.order.application.port.in.AcceptRoutedHubOrderUseCase;
 import com.mmx.order.application.port.in.ApplyRemoteOrderOutcomeUseCase;
 import com.mmx.order.application.port.in.ListGrantedHubRatesUseCase;
@@ -39,6 +41,7 @@ import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.ReferenceGenerator;
 import com.mmx.order.application.port.out.RemoteRoutingGateway;
 import com.mmx.order.application.port.out.RemoteRoutingCircuitPolicy;
+import com.mmx.order.application.port.out.RoutedOrderDecisions;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
 import com.mmx.order.application.port.out.TermRateRepository;
 import com.mmx.order.application.port.out.UnitOfWork;
@@ -69,9 +72,10 @@ import org.springframework.kafka.core.KafkaTemplate;
  * {@code mmx.cross-org.role}:
  *
  * <ul>
- *   <li><strong>hub</strong> (LODH): leg-A inbound ({@link AcceptRoutedHubOrderUseCase}), leg-B
- *       outbox ({@link RoutingOutcomeOutbox}), credential binding
- *       ({@link CrossOrgCredentialBinder}), membership check ({@link CrossOrgMembershipPort}).
+ *   <li><strong>hub</strong> (LODH): leg-A inbound ({@link AcceptRoutedHubOrderUseCase}) and its one
+ *       decision per routed order ({@link RoutedOrderDecisions}), leg-B outbox
+ *       ({@link RoutingOutcomeOutbox}), credential binding ({@link CrossOrgCredentialBinder}),
+ *       membership check ({@link CrossOrgMembershipPort}).
  *   <li><strong>client</strong> (CGEG): leg-A outbound ({@link RemoteRoutingGateway} with its
  *       circuit-breaker, the stored requests {@link LegARequestOutbox} and their resend
  *       {@link ResendLegAUseCase}), external identity ({@link ExternalIdentityGateway}), leg-B apply
@@ -128,6 +132,13 @@ public class CrossOrgRoutingModuleConfiguration {
         return new RoutingOutcomeOutboxAdapter(repo, clock);
     }
 
+    /** A bean, not a plain object, so that its {@code MANDATORY} transaction rule applies. */
+    @Bean
+    @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "hub")
+    public RoutedOrderDecisions routedOrderDecisions(SpringDataRoutedOrderDecisionRepository repository) {
+        return new JpaRoutedOrderDecisions(repository);
+    }
+
     @Bean
     @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "hub")
     public AcceptRoutedHubOrderUseCase acceptRoutedHubOrderUseCase(
@@ -136,6 +147,7 @@ public class CrossOrgRoutingModuleConfiguration {
             DelegatedGrantRepository delegatedGrantRepository,
             InstitutionRepository institutionRepository,
             OrderRepository orderRepository,
+            RoutedOrderDecisions routedOrderDecisions,
             RoutingOutcomeOutbox routingOutcomeOutbox,
             Clock clock) {
         return new TransactionalAcceptRoutedHubOrderUseCase(new AcceptRoutedHubOrderService(
@@ -144,6 +156,7 @@ public class CrossOrgRoutingModuleConfiguration {
                 delegatedGrantRepository,
                 institutionRepository,
                 orderRepository,
+                routedOrderDecisions,
                 routingOutcomeOutbox,
                 clock));
     }
@@ -168,8 +181,12 @@ public class CrossOrgRoutingModuleConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "mmx.cross-org", name = "role", havingValue = "client")
     public ApplyRemoteOrderOutcomeUseCase applyRemoteOrderOutcomeUseCase(
-            OrderRepository orderRepository, ReferenceGenerator referenceGenerator) {
-        return new ApplyRemoteOrderOutcomeService(orderRepository, referenceGenerator);
+            OrderRepository orderRepository,
+            ReferenceGenerator referenceGenerator,
+            UnitOfWork unitOfWork,
+            OperationalSignalPort operationalSignalPort) {
+        return new ApplyRemoteOrderOutcomeService(
+                orderRepository, referenceGenerator, unitOfWork, operationalSignalPort);
     }
 
     @Bean

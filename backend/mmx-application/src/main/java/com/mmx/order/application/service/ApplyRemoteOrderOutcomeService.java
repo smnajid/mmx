@@ -2,14 +2,17 @@ package com.mmx.order.application.service;
 
 import com.mmx.order.application.port.in.ApplyRemoteOrderOutcomeUseCase;
 import com.mmx.order.application.port.in.RemoteOrderOutcome;
+import com.mmx.order.application.port.out.OperationalSignalPort;
 import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.ReferenceGenerator;
+import com.mmx.order.application.port.out.UnitOfWork;
 import com.mmx.order.domain.exception.InvalidStatusTransitionException;
 import com.mmx.order.domain.exception.RoutedOrderPairIntegrityException;
 import com.mmx.order.domain.model.ContractNumber;
 import com.mmx.order.domain.model.MoneyMarketOrder;
 import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderStatus;
+import com.mmx.order.domain.model.RejectionOrigin;
 
 import java.util.Objects;
 
@@ -23,33 +26,50 @@ import java.util.Objects;
  * {@code RECEIVED}; a terminal outcome is a no-op only when the order holds the <em>matching</em>
  * terminal — a mismatched terminal (or a terminal arriving before {@code ROUTED}) is a broken pair
  * and surfaces as {@link RoutedOrderPairIntegrityException} (no save), never a silent overwrite.
+ *
+ * <p>The order is read under a row lock and saved in the same unit of work, so an outcome is applied to the status
+ * committed last, whatever leg A is doing at the same time. Leg B never brings back an order that leg A refused;
+ * an {@code ACCEPTED} for one raises an operational signal, because the two sides disagree.
  */
 public final class ApplyRemoteOrderOutcomeService implements ApplyRemoteOrderOutcomeUseCase {
 
     private final OrderRepository orderRepository;
     private final ReferenceGenerator referenceGenerator;
+    private final UnitOfWork unitOfWork;
+    private final OperationalSignalPort signalPort;
 
     public ApplyRemoteOrderOutcomeService(
-            OrderRepository orderRepository, ReferenceGenerator referenceGenerator) {
+            OrderRepository orderRepository,
+            ReferenceGenerator referenceGenerator,
+            UnitOfWork unitOfWork,
+            OperationalSignalPort signalPort) {
         this.orderRepository = Objects.requireNonNull(orderRepository);
         this.referenceGenerator = Objects.requireNonNull(referenceGenerator);
+        this.unitOfWork = Objects.requireNonNull(unitOfWork);
+        this.signalPort = Objects.requireNonNull(signalPort);
     }
 
     @Override
     public void apply(RemoteOrderOutcome outcome) {
         Objects.requireNonNull(outcome, "outcome must not be null");
-        MoneyMarketOrder client = loadClient(outcome);
+        unitOfWork.run(() -> {
+            MoneyMarketOrder client = loadClient(outcome);
 
-        switch (outcome) {
-            case RemoteOrderOutcome.Accepted a -> applyAccepted(client, a);
-            case RemoteOrderOutcome.Executed e -> applyExecuted(client, e);
-            case RemoteOrderOutcome.Cancelled c -> applyCancelled(client, c);
-            case RemoteOrderOutcome.Rejected r -> applyRejected(client, r);
-        }
+            switch (outcome) {
+                case RemoteOrderOutcome.Accepted a -> applyAccepted(client, a);
+                case RemoteOrderOutcome.Executed e -> applyExecuted(client, e);
+                case RemoteOrderOutcome.Cancelled c -> applyCancelled(client, c);
+                case RemoteOrderOutcome.Rejected r -> applyRejected(client, r);
+            }
+        });
     }
 
     private void applyAccepted(MoneyMarketOrder client, RemoteOrderOutcome.Accepted a) {
         if (client.getStatus() != OrderStatus.RECEIVED) {
+            // An unknown origin counts as a leg-A refusal: a needless warning is better than a missed one.
+            if (client.getStatus() == OrderStatus.REJECTED && client.getRejectionOrigin() != RejectionOrigin.TRADER) {
+                signalPort.emitAcceptedForRefusedOrder(a);
+            }
             return;
         }
         client.applyAcceptedFromLegB(a.routingId(), a.acceptedAt());
@@ -111,7 +131,7 @@ public final class ApplyRemoteOrderOutcomeService implements ApplyRemoteOrderOut
     private MoneyMarketOrder loadClient(RemoteOrderOutcome outcome) {
         MoneyMarketOrder client =
                 orderRepository
-                        .findRoutedClientOrderByRoutingId(outcome.routingId())
+                        .findRoutedClientOrderByRoutingIdForUpdate(outcome.routingId())
                         .orElseThrow(
                                 () ->
                                         new RoutedOrderPairIntegrityException(

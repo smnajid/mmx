@@ -42,7 +42,7 @@ public class JpaOrderRepository implements OrderRepository {
         var entity = mapper.toEntity(order);
         // Routed hub-side orders carry the cross-org idempotency key (originatingLegalEntityCode,
         // routingId). Flush synchronously so the partial unique index violation surfaces inside this
-        // method and can be translated to the domain exception the application layer catches. Local
+        // method and can be translated to the domain exception. Local
         // desk orders keep the deferred-flush path; their constraint violations surface at commit and
         // propagate as DataIntegrityViolationException (existing behaviour).
         if (order.getOriginatingLegalEntityCode() != null && order.getRoutingId() != null) {
@@ -113,6 +113,13 @@ public class JpaOrderRepository implements OrderRepository {
     public Optional<MoneyMarketOrder> findRoutedClientOrderByRoutingId(RoutingId routingId) {
         return springDataRepository
                 .findByRoutingIdAndOriginatingLegalEntityCodeIsNull(routingId.value())
+                .map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<MoneyMarketOrder> findRoutedClientOrderByRoutingIdForUpdate(RoutingId routingId) {
+        return springDataRepository
+                .findClientOrderByRoutingIdForUpdate(routingId.value())
                 .map(mapper::toDomain);
     }
 

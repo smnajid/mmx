@@ -1,5 +1,6 @@
 package com.mmx.order.adapter.out.integration;
 
+import com.mmx.order.application.port.in.RemoteOrderOutcome;
 import com.mmx.order.application.port.out.OperationalSignalPort;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 
@@ -9,7 +10,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 
 /**
- * SLF4J-backed {@link OperationalSignalPort}. Logs the circuit-open signal at WARN level. In
+ * SLF4J-backed {@link OperationalSignalPort}. Logs each signal at WARN level. In
  * production this is the hook for the ops/observability stack (metrics, on-call alert).
  */
 public class LoggingOperationalSignalAdapter implements OperationalSignalPort {
@@ -25,5 +26,14 @@ public class LoggingOperationalSignalAdapter implements OperationalSignalPort {
                 request.routingId(),
                 consecutiveFailures,
                 openedAt);
+    }
+
+    @Override
+    public void emitAcceptedForRefusedOrder(RemoteOrderOutcome.Accepted outcome) {
+        LOG.warn(
+                "Leg-B ACCEPTED for a refused order, the hub holds it: originatingLE={}, routingId={}, acceptedAt={}",
+                outcome.originatingLegalEntityCode(),
+                outcome.routingId(),
+                outcome.acceptedAt());
     }
 }

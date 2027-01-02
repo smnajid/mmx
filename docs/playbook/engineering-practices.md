@@ -296,7 +296,7 @@ to other systems.
 | Pattern | Rule | Why | In MMX |
 |---|---|---|---|
 | Idempotent intake | Every inbound request carries the caller's key; a duplicate returns the first result and never creates a second record. | Callers retry, and networks duplicate. | `ExternalOrderReference` |
-| Constraint, not read-check | Enforce "exactly one" with a unique (or partial unique) index, and turn the violation into an idempotent success. | Read-then-insert races under retries. | Partial unique index on `(originating_legal_entity_code, routing_id)`; routing ticket 04 |
+| Constraint, not read-check | Enforce "exactly one" with a unique (or partial unique) index. Let the insert decide (`ON CONFLICT DO NOTHING`), then read and return what already stands. | Read-then-insert races under retries, and catching the violation can leave the transaction rollback-only. | Primary key of `routed_order_decision`; partial unique index on the order as a last safeguard |
 | Deterministic ids | Derive correlation ids from stable inputs (name-based UUID), so a retry produces the same id. | Retries become safe without coordination. | `RoutingId` derived from the client-side order id |
 | Transactional outbox | Write the event in the same database transaction as the state change, and let a relay publish it. | No lost or phantom events when the broker or the app fails. | Back-office handoff; routing outcomes (leg B) |
 | Idempotent consumers | Check the current state before applying an event; if it is already applied, acknowledge and do nothing. | At-least-once delivery brings duplicates and late events. | `ApplyRemoteOrderOutcomeUseCase` |

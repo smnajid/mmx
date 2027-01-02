@@ -1,5 +1,7 @@
 package com.mmx.order.application.port.out;
 
+import com.mmx.order.application.port.in.RemoteOrderOutcome;
+
 import java.time.Instant;
 
 /**
@@ -22,4 +24,10 @@ public interface OperationalSignalPort {
      * @param openedAt the instant the circuit opened
      */
     void emitRemoteRoutingCircuitOpen(RemoteRoutingRequest request, int consecutiveFailures, Instant openedAt);
+
+    /**
+     * Fire when leg B reports {@code ACCEPTED} for a client-side order that leg A refused: the hub holds an
+     * order that this deployment believes refused.
+     */
+    void emitAcceptedForRefusedOrder(RemoteOrderOutcome.Accepted outcome);
 }

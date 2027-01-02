@@ -27,6 +27,7 @@ import com.mmx.order.domain.model.ExternalOrderReference;
 import com.mmx.order.domain.model.HubInstitutionLink;
 import com.mmx.order.domain.model.Institution;
 import com.mmx.order.domain.model.LegalEntityCode;
+import com.mmx.order.domain.model.MoneyMarketOrder;
 import com.mmx.order.domain.model.OrderOperation;
 import com.mmx.order.domain.model.OrderType;
 import com.mmx.order.domain.model.PortfolioNumber;
@@ -373,7 +374,74 @@ class RemoteIntakeLegAIntegrationTest extends SharedPostgresTestBase {
         assertThat(storedOrders(reference)).isEqualTo(1);
     }
 
+    @Test
+    void aLegBAccept_waitsForARefusalBeingApplied_andLeavesTheOrderRejected() throws Exception {
+        String reference = newReference();
+        intakeThatStopsBeforeSending(reference);
+        UUID orderId = orderId(reference);
+        RoutingId routingId = RoutingId.fromClientOrderId(orderId);
+
+        CompletableFuture<Void> legB = unitOfWork.execute(() -> {
+            // What leg A does with a refusal, held open before its commit.
+            MoneyMarketOrder order = orderRepository.findByIdForUpdate(orderId).orElseThrow();
+            order.rejectAsRoutingFailure("grant revoked for CGD", clock.now());
+            orderRepository.save(order);
+            outbox.close(routingId);
+
+            CompletableFuture<Void> apply = CompletableFuture.runAsync(
+                    () -> applyRemoteOrderOutcome.apply(
+                            new RemoteOrderOutcome.Accepted(CGD, routingId, Instant.now())),
+                    Executors.newVirtualThreadPerTaskExecutor());
+            awaitAWriterWaitingForTheOrder();
+            assertThat(apply).isNotDone();
+            return apply;
+        });
+        legB.get(20, TimeUnit.SECONDS);
+
+        assertThat(storedStatus(reference)).isEqualTo("REJECTED");
+        JsonNode order = read(orderId);
+        assertThat(order.path("rejectionReason").asText()).isEqualTo("grant revoked for CGD");
+        assertThat(order.path("rejectionOrigin").asText()).isEqualTo("ROUTING_FAILURE");
+    }
+
+    @Test
+    void afterARefusal_theSameReferenceStaysRejected_andANewReferenceIsSentAfresh() throws Exception {
+        String refused = newReference();
+        HUB.script(refused, Answer.refuse("grant revoked for CGD"), Answer.ACCEPT);
+        HttpResponse<String> first = submit(refused);
+        assertThat(field(first, "status")).isEqualTo("REJECTED");
+
+        HttpResponse<String> repeat = submit(refused);
+
+        assertThat(repeat.statusCode()).as(repeat.body()).isEqualTo(200);
+        assertThat(field(repeat, "status")).isEqualTo("REJECTED");
+        assertThat(field(repeat, "orderId")).isEqualTo(field(first, "orderId"));
+        assertThat(HUB.legABodies(refused)).hasSize(1);
+        assertThat(requestStatus(orderId(refused))).as("nothing left to resend").isEqualTo("CLOSED");
+
+        String again = newReference();
+        HttpResponse<String> second = submit(again);
+
+        assertThat(second.statusCode()).as(second.body()).isEqualTo(201);
+        assertThat(field(second, "status")).isEqualTo("ROUTED");
+        assertThat(sentRoutingId(again)).isNotEqualTo(sentRoutingId(refused));
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────
+
+    private void awaitAWriterWaitingForTheOrder() {
+        // Polled on Awaitility's own thread, so on a connection outside the held unit of work.
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database()"
+                                + " AND wait_event_type = 'Lock' AND query ILIKE '%money_market_order%'",
+                        Integer.class))
+                .as("sessions waiting for the order row")
+                .isEqualTo(1));
+    }
+
+    private String sentRoutingId(String reference) throws IOException {
+        return json.readTree(HUB.legABodies(reference).get(0)).path("routingId").asText();
+    }
 
     /** The client deployment stops after its commit: the real intake, with a Leg A that never leaves it. */
     private void intakeThatStopsBeforeSending(String reference) {

@@ -44,12 +44,19 @@ public interface OrderRepository {
 
     Optional<MoneyMarketOrder> findRoutedClientOrderByRoutingId(RoutingId routingId);
 
+    /**
+     * {@link #findRoutedClientOrderByRoutingId} under a row lock, with the terms of {@link #findByIdForUpdate}.
+     * It must be the first read of that order in the transaction: a persistence context hands back the row it
+     * already holds, with the status it had then.
+     */
+    Optional<MoneyMarketOrder> findRoutedClientOrderByRoutingIdForUpdate(RoutingId routingId);
+
     Optional<MoneyMarketOrder> findHubOrderByRoutingId(RoutingId routingId);
 
     /**
      * Trust-boundary containment (D5): resolves a hub-side order by the composite cross-boundary
-     * correlation key {@code (originatingLegalEntityCode, routingId)}. Used by the leg-A idempotent
-     * collision path so one originating client can never resolve to another client's order.
+     * correlation key {@code (originatingLegalEntityCode, routingId)}. Used by the leg-A repeat
+     * lookup so one originating client can never resolve to another client's order.
      */
     Optional<MoneyMarketOrder> findHubOrderByOriginatingAndRoutingId(
             LegalEntityCode originatingLegalEntityCode, RoutingId routingId);

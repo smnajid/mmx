@@ -14,14 +14,15 @@ import com.mmx.order.domain.model.LegalEntityCode;
  * credential at the gateway) and never trusts a payload-claimed identity. It validates
  * {@code (institution, currency, tenor|noticePeriod)} against the originating client's grant using
  * the hub's own reference data; on success it creates the hub-side order in {@code RECEIVED}, emits a
- * leg-B {@code ACCEPTED} outbox row in the same transaction, and returns {@link RemoteRoutingResponse.Accept};
- * on a grant/currency/tenor validation failure it returns {@link RemoteRoutingResponse.Reject},
- * creates no hub-side order, and emits no event. It does NOT resolve the global account (it travels
- * in the payload) and does NOT revalidate the supplied {@code portfolioNumber}.
+ * leg-B {@code ACCEPTED} outbox row in the same transaction, and returns {@link RemoteRoutingResponse.Accept}.
+ * It returns {@link RemoteRoutingResponse.Reject}, creating no hub-side order and emitting no event, when
+ * the value date has passed, the institution is unknown or closed to new business, the hub counterparty
+ * account is missing, or the grant does not cover the order. It does NOT resolve the global account (it
+ * travels in the payload) and does NOT revalidate the supplied {@code portfolioNumber}.
  *
- * <p>Cross-boundary idempotency: the hub trusts the client-minted {@code routingId}; the composite
- * key {@code (originatingLegalEntityCode, routingId)} is enforced by a partial unique index. A leg-A
- * retry that collides resolves to the already-persisted hub-side order and returns the same accept.
+ * <p>Cross-boundary idempotency: the hub trusts the client-minted {@code routingId} and keeps one durable
+ * decision, accept or refusal, per {@code (originatingLegalEntityCode, routingId)}; every repeat gets that
+ * decision. The hub-side order's unique index is only a last safeguard, and nothing catches its violation.
  */
 public interface AcceptRoutedHubOrderUseCase {
 

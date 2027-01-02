@@ -8,6 +8,7 @@ import com.mmx.order.application.port.out.OrderRepository;
 import com.mmx.order.application.port.out.RemoteRoutingRequest;
 import com.mmx.order.application.port.out.RemoteRoutingResponse;
 import com.mmx.order.application.port.out.RoutingOutcomeOutbox;
+import com.mmx.order.application.support.InMemoryRoutedOrderDecisions;
 import com.mmx.order.domain.exception.DuplicateRoutedHubOrderException;
 import com.mmx.order.domain.model.DelegatedInstitutionGrant;
 import com.mmx.order.domain.model.DelegatedGrantKey;
@@ -35,6 +36,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -42,8 +44,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -51,13 +54,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Cross-boundary idempotency for leg-A: a plain retry is answered from a read of the persisted order; a retry that
- * races past that pre-read collides with the
- * partial unique index {@code (originatingLegalEntityCode, routingId)}. The use case catches the
- * violation, resolves to the already-persisted hub-side order, and returns the same accept — the
- * {@code ACCEPTED} outbox row was committed in the original transaction, so it is not rescheduled.
+ * Cross-boundary idempotency for leg-A: a repeat of an accepted request is answered from a read of the persisted
+ * order; every other request for the same {@code (originatingLegalEntityCode, routingId)} gets the one standing
+ * decision, and only the request that records an accept creates the order and its {@code ACCEPTED} outbox row.
  *
- * <p>Spec: {@code order-routing} — cross-boundary correlation and idempotency.
+ * <p>Spec: {@code order-routing} — the hub keeps one decision per routed order.
  */
 @Tag("fast")
 @ExtendWith(MockitoExtension.class)
@@ -84,6 +85,8 @@ class AcceptRoutedHubOrderIdempotencyTest {
     @Mock
     Clock clock;
 
+    private final InMemoryRoutedOrderDecisions decisions = new InMemoryRoutedOrderDecisions();
+
     AcceptRoutedHubOrderService subject;
 
     @BeforeEach
@@ -95,46 +98,114 @@ class AcceptRoutedHubOrderIdempotencyTest {
                         delegatedGrantRepository,
                         institutionRepository,
                         orderRepository,
+                        decisions,
                         routingOutcomeOutbox,
                         clock);
         lenient().when(membershipPort.isRemoteTradingClientOfThisHub(CLIENT_LE)).thenReturn(true);
+        lenient().when(clock.today()).thenReturn(TODAY);
+        lenient().when(clock.now()).thenReturn(FIXED_NOW);
+    }
+
+    /** The unique index is a last safeguard: a violation gets no answer, so the client deployment resends. */
+    @Test
+    void aCollisionOnSave_reachesTheCaller() {
+        stubAcceptableRequest();
+        DuplicateRoutedHubOrderException collision = new DuplicateRoutedHubOrderException("collision");
+        when(orderRepository.save(any())).thenThrow(collision);
+        when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
+                .thenReturn(Optional.empty(), Optional.of(hubOrder()));
+
+        assertThatThrownBy(() -> subject.accept(termRequest(), CLIENT_LE)).isSameAs(collision);
     }
 
     @Test
-    void legARetry_uniqueViolationCollision_resolvesToExistingHubOrder_returnsSameAccept() {
-        when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
-                .thenReturn(Optional.of(new Institution(INSTITUTION_CODE, "BankCo International", HUB_LE, null, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"), true, 1)));
-        when(delegatedGrantRepository.findByKey(
-                        new DelegatedGrantKey(INSTITUTION_CODE, CLIENT_LE, CURRENCY)))
-                .thenReturn(Optional.of(
-                        new DelegatedInstitutionGrant(
-                                INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true)));
-        when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
+    void aRefusedRequestThatWouldNowBeAccepted_getsTheOriginalRefusal() {
+        stubInstitution();
+        when(delegatedGrantRepository.findByKey(new DelegatedGrantKey(INSTITUTION_CODE, CLIENT_LE, CURRENCY)))
+                .thenReturn(Optional.empty(), Optional.of(grantFor(CLIENT_LE)));
 
-        MoneyMarketOrder existing = hubOrder();
-        // The persistence adapter translates the DB unique-violation into this domain exception.
-        when(orderRepository.save(any())).thenThrow(new DuplicateRoutedHubOrderException("collision"));
-        when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
-                .thenReturn(Optional.empty(), Optional.of(existing));
+        RemoteRoutingResponse first = subject.accept(termRequest(), CLIENT_LE);
+        RemoteRoutingResponse repeat = subject.accept(termRequest(), CLIENT_LE);
+
+        assertThat(first.isRejected()).isTrue();
+        assertThat(repeat).isEqualTo(first);
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(routingOutcomeOutbox);
+    }
+
+    @Test
+    void anAcceptThatLostToAnAccept_answersAccept_andCreatesNothing() {
+        stubAcceptableRequest();
+        decide(new RemoteRoutingResponse.Accept(FIXED_NOW.minusSeconds(5)));
 
         RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
 
         assertThat(response.isAccepted()).isTrue();
-        // The ACCEPTED outbox row was committed in the original (winning) transaction — not rescheduled.
-        verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
-        // Trust-boundary containment (D5): collision resolves via the composite key
-        // (originatingLegalEntityCode, routingId) — never routingId alone, so one client cannot
-        // accidentally resolve to another client's order.
-        verify(orderRepository, org.mockito.Mockito.times(2))
-                .findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID);
-        verify(orderRepository, never()).findHubOrderByRoutingId(any());
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(routingOutcomeOutbox);
+    }
+
+    @Test
+    void anAcceptThatLostToARefusal_answersThatRefusal_andCreatesNothing() {
+        stubAcceptableRequest();
+        RemoteRoutingResponse standing = new RemoteRoutingResponse.Reject("Refused by the other request");
+        decide(standing);
+
+        RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
+
+        assertThat(response).isEqualTo(standing);
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(routingOutcomeOutbox);
+    }
+
+    @Test
+    void aRepeatOfAnAcceptedOrder_isAcceptedAfterItsValueDate() {
+        MoneyMarketOrder existing = hubOrder();
+        lenient().when(clock.today()).thenReturn(TODAY.plusDays(6));
+        lenient().when(clock.now()).thenReturn(existing.getCreatedAt().plus(Duration.ofDays(6)));
+        when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
+                .thenReturn(Optional.of(existing));
+
+        RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
+
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Accept(existing.getCreatedAt()));
+        verify(orderRepository, never()).save(any());
+        verifyNoInteractions(routingOutcomeOutbox);
+    }
+
+    @Test
+    void aRepeatOfARefusal_keepsItsFirstReasonAfterTheValueDate() {
+        stubInstitution();
+        when(delegatedGrantRepository.findByKey(new DelegatedGrantKey(INSTITUTION_CODE, CLIENT_LE, CURRENCY)))
+                .thenReturn(Optional.empty());
+        RemoteRoutingResponse first = subject.accept(termRequest(), CLIENT_LE);
+        lenient().when(clock.today()).thenReturn(TODAY.plusDays(6));
+
+        RemoteRoutingResponse repeat = subject.accept(termRequest(), CLIENT_LE);
+
+        assertThat(repeat).isEqualTo(first);
+        assertThat(repeat.asReject().reason()).startsWith("Delegated grant validation failed");
+    }
+
+    @Test
+    void theSameRoutingIdFromAnotherLegalEntity_isDecidedSeparately() {
+        LegalEntityCode otherClient = new LegalEntityCode("PAR");
+        stubInstitution();
+        when(membershipPort.isRemoteTradingClientOfThisHub(otherClient)).thenReturn(true);
+        when(delegatedGrantRepository.findByKey(new DelegatedGrantKey(INSTITUTION_CODE, otherClient, CURRENCY)))
+                .thenReturn(Optional.of(grantFor(otherClient)));
+        when(orderRepository.save(any())).then(returnsFirstArg());
+        decide(new RemoteRoutingResponse.Reject("Refused for CGD"));
+
+        RemoteRoutingResponse response = subject.accept(termRequest(), otherClient);
+
+        assertThat(response.isAccepted()).isTrue();
+        assertThat(decisions.recorded()).hasSize(2);
     }
 
     @Test
     void legARetry_orderAlreadyPersisted_returnsAcceptWithoutSavingOrRescheduling() {
-        when(clock.now()).thenReturn(FIXED_NOW);
-        MoneyMarketOrder existing = org.mockito.Mockito.mock(MoneyMarketOrder.class);
+        MoneyMarketOrder existing = hubOrder();
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
                 .thenReturn(Optional.of(existing));
 
@@ -142,7 +213,8 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
         // A flush-time unique violation would mark the caller's transaction rollback-only, so a plain retry
         // must be answered from a read, never by provoking the collision.
-        assertThat(response.isAccepted()).isTrue();
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Accept(existing.getCreatedAt()));
+        assertThat(decisions.recorded()).isEmpty();
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
     }
@@ -159,8 +231,6 @@ class AcceptRoutedHubOrderIdempotencyTest {
                 .thenReturn(Optional.of(
                         new DelegatedInstitutionGrant(
                                 INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true)));
-        lenient().when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
         MoneyMarketOrder existing = hubOrder();
         existing.assign(new TraderId("trader-1"), FIXED_NOW);
         if (terminal == OrderStatus.EXECUTED) {
@@ -180,10 +250,31 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
         RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
 
-        assertThat(response.isAccepted()).isTrue();
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Accept(existing.getCreatedAt()));
         assertThat(existing.getStatus()).isEqualTo(terminal);
         verify(orderRepository, never()).save(any());
         verifyNoInteractions(routingOutcomeOutbox);
+    }
+
+    private void stubInstitution() {
+        when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
+                .thenReturn(Optional.of(new Institution(INSTITUTION_CODE, "BankCo International", HUB_LE, null, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"), true, 1)));
+    }
+
+    private void stubAcceptableRequest() {
+        stubInstitution();
+        when(delegatedGrantRepository.findByKey(new DelegatedGrantKey(INSTITUTION_CODE, CLIENT_LE, CURRENCY)))
+                .thenReturn(Optional.of(grantFor(CLIENT_LE)));
+    }
+
+    private static DelegatedInstitutionGrant grantFor(LegalEntityCode client) {
+        return new DelegatedInstitutionGrant(
+                INSTITUTION_CODE, client, CURRENCY, Set.of(Tenor._3M), Set.of(), true);
+    }
+
+    /** Another request for this routed order committed its decision first. */
+    private void decide(RemoteRoutingResponse decision) {
+        decisions.recordUnlessDecided(CLIENT_LE, ROUTING_ID, decision, FIXED_NOW);
     }
 
     private static MoneyMarketOrder hubOrder() {

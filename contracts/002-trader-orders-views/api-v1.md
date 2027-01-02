@@ -161,6 +161,9 @@ Intake endpoint called by the external Portfolio Management system.
 | `200 OK` | Duplicate `(legalEntityCode, externalOrderReference)` (idempotent): the existing order with its current status; nothing is sent to the TradingHub, even while the first submission is still waiting for its answer | `{ "orderId": "uuid", "status": "RECEIVED", "legalEntityCode": "LOC" }` |
 | `400 Bad Request` | Validation errors | ErrorResponse with details |
 
+A `REJECTED` order is final: the same `externalOrderReference` returns it again, and a new attempt
+needs a new `externalOrderReference`.
+
 #### TradingClient whose TradingHub is in another deployment
 
 The client deployment stores the order before it contacts the hub, then sends one routing request
