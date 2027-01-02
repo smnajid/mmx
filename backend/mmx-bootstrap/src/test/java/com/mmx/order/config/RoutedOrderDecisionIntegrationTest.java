@@ -25,7 +25,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
@@ -143,7 +142,7 @@ class RoutedOrderDecisionIntegrationTest extends SharedPostgresTestBase {
                     postAsync(body(routingId, institution, futureDate(), "3M"));
             awaitRequestsWaitingForTheDecision(1);
             assertThat(request).isNotDone();
-            rollBack(tx);
+            tx.setRollbackOnly();
             return request;
         });
 
@@ -168,7 +167,7 @@ class RoutedOrderDecisionIntegrationTest extends SharedPostgresTestBase {
                         sent.add(postAsync(body));
                     }
                     awaitRequestsWaitingForTheDecision(4);
-                    rollBack(tx);
+                    tx.setRollbackOnly();
                     return sent;
                 });
 
@@ -233,10 +232,6 @@ class RoutedOrderDecisionIntegrationTest extends SharedPostgresTestBase {
         assertThat(routedOrderDecisions.recordUnlessDecided(
                         PAR, new RoutingId(routingId), new RemoteRoutingResponse.Reject(reason), clock.now()))
                 .isEmpty();
-    }
-
-    private static void rollBack(TransactionStatus transaction) {
-        transaction.setRollbackOnly();
     }
 
     private void awaitRequestsWaitingForTheDecision(int requests) {

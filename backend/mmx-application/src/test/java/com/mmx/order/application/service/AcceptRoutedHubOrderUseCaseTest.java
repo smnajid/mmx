@@ -113,8 +113,6 @@ class AcceptRoutedHubOrderUseCaseTest {
                 new DelegatedInstitutionGrant(
                         INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true));
         when(orderRepository.save(any())).then(returnsFirstArg());
-        when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
 
         RemoteRoutingRequest request = termRequest(Tenor._3M);
 
@@ -133,8 +131,6 @@ class AcceptRoutedHubOrderUseCaseTest {
                 new DelegatedInstitutionGrant(
                         INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(), Set.of(NoticePeriod._24H), true));
         when(orderRepository.save(any())).then(returnsFirstArg());
-        when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
 
         RemoteRoutingResponse response = subject.accept(onCallRequest(NoticePeriod._24H), CLIENT_LE);
 
@@ -216,8 +212,6 @@ class AcceptRoutedHubOrderUseCaseTest {
         stubGrant(new DelegatedInstitutionGrant(
                 INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(), Set.of(NoticePeriod._48H), false));
         when(orderRepository.save(any())).then(returnsFirstArg());
-        when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
 
         RemoteRoutingResponse response = subject.accept(onCallRequest(NoticePeriod._24H, OrderOperation.REDEMPTION), CLIENT_LE);
 
@@ -259,8 +253,6 @@ class AcceptRoutedHubOrderUseCaseTest {
         stubGrant(new DelegatedInstitutionGrant(
                 INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(), Set.of(NoticePeriod._24H), true));
         when(orderRepository.save(any())).then(returnsFirstArg());
-        when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
 
         assertThat(subject.accept(onCallRequest(NoticePeriod._24H, OrderOperation.DECREASE), CLIENT_LE).isAccepted())
                 .isTrue();
@@ -299,8 +291,6 @@ class AcceptRoutedHubOrderUseCaseTest {
                 new DelegatedInstitutionGrant(
                         INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true));
         when(orderRepository.save(any())).then(returnsFirstArg());
-        when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
 
         subject.accept(termRequest(Tenor._3M), CLIENT_LE);
 
@@ -329,7 +319,7 @@ class AcceptRoutedHubOrderUseCaseTest {
 
     @Test
     void aValueDateOfYesterday_isRefused_namingTheDate_andRecorded() {
-        lenientStubAcceptableTermRequest();
+        lenientStubAcceptableRequest();
 
         RemoteRoutingResponse response = subject.accept(withValueDate(termRequest(Tenor._3M), TODAY.minusDays(1)), CLIENT_LE);
 
@@ -341,7 +331,7 @@ class AcceptRoutedHubOrderUseCaseTest {
 
     @Test
     void aValueDateOfToday_isAccepted() {
-        lenientStubAcceptableTermRequest();
+        lenientStubAcceptableRequest();
         when(orderRepository.save(any())).then(returnsFirstArg());
 
         RemoteRoutingResponse response = subject.accept(withValueDate(termRequest(Tenor._3M), TODAY), CLIENT_LE);
@@ -352,12 +342,7 @@ class AcceptRoutedHubOrderUseCaseTest {
 
     @Test
     void aRedemptionWithAPassedValueDate_isRefused() {
-        lenient().when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
-                .thenReturn(Optional.of(hubInstitution(true, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"))));
-        lenient().when(delegatedGrantRepository.findByKey(grantKey()))
-                .thenReturn(Optional.of(new DelegatedInstitutionGrant(
-                        INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(), Set.of(NoticePeriod._24H), true)));
-        lenient().when(orderRepository.save(any())).then(returnsFirstArg());
+        lenientStubAcceptableRequest();
 
         RemoteRoutingResponse response = subject.accept(
                 withValueDate(onCallRequest(NoticePeriod._24H, OrderOperation.REDEMPTION), TODAY.minusDays(1)),
@@ -368,7 +353,7 @@ class AcceptRoutedHubOrderUseCaseTest {
     }
 
     /** Lenient: a request refused for its value date needs neither the institution nor the grant. */
-    private void lenientStubAcceptableTermRequest() {
+    private void lenientStubAcceptableRequest() {
         lenient().when(institutionRepository.findByInstitutionCode(INSTITUTION_CODE))
                 .thenReturn(Optional.of(hubInstitution(true, CounterpartyAccounts.of("LOC-HSBC-T", "LOC-HSBC-OC"))));
         lenient().when(delegatedGrantRepository.findByKey(grantKey()))

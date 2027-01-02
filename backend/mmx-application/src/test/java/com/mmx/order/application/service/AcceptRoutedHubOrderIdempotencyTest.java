@@ -46,7 +46,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -203,7 +202,6 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
     @Test
     void legARetry_orderAlreadyPersisted_returnsAcceptWithoutSavingOrRescheduling() {
-        when(clock.now()).thenReturn(FIXED_NOW);
         MoneyMarketOrder existing = org.mockito.Mockito.mock(MoneyMarketOrder.class);
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
                 .thenReturn(Optional.of(existing));
@@ -230,8 +228,6 @@ class AcceptRoutedHubOrderIdempotencyTest {
                 .thenReturn(Optional.of(
                         new DelegatedInstitutionGrant(
                                 INSTITUTION_CODE, CLIENT_LE, CURRENCY, Set.of(Tenor._3M), Set.of(), true)));
-        lenient().when(clock.today()).thenReturn(TODAY);
-        when(clock.now()).thenReturn(FIXED_NOW);
         MoneyMarketOrder existing = hubOrder();
         existing.assign(new TraderId("trader-1"), FIXED_NOW);
         if (terminal == OrderStatus.EXECUTED) {

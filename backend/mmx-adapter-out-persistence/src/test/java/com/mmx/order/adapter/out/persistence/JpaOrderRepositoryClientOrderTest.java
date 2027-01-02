@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -134,32 +135,8 @@ class JpaOrderRepositoryClientOrderTest {
     @Test
     void findByIdForUpdate_waitsForAConcurrentWriter_andReturnsTheStatusCommittedLast() throws Exception {
         MoneyMarketOrder order = repository.saveNewClientOrder(clientOrder("PM-LOCK-2", PAR));
-        CountDownLatch written = new CountDownLatch(1);
-        CountDownLatch commit = new CountDownLatch(1);
-        Future<?> writer = otherTransaction.submit(() -> transaction.executeWithoutResult(status -> {
-            MoneyMarketOrder mine = repository.findByIdForUpdate(order.getId()).orElseThrow();
-            mine.propagateCancelFromHub(Instant.now());
-            repository.save(mine);
-            springDataRepository.flush();
-            written.countDown();
-            await(commit);
-        }));
-        await(written);
 
-        ExecutorService reader = Executors.newSingleThreadExecutor();
-        try {
-            Future<OrderStatus> read = reader.submit(() -> transaction.execute(
-                    status -> repository.findByIdForUpdate(order.getId()).orElseThrow().getStatus()));
-            assertThatThrownBy(() -> read.get(STILL_BLOCKED_AFTER_MS, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
-            commit.countDown();
-
-            assertThat(read.get(5, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
-            writer.get(5, TimeUnit.SECONDS);
-        } finally {
-            commit.countDown();
-            reader.shutdownNow();
-        }
+        assertWaitsForAConcurrentCancel(order.getId(), () -> repository.findByIdForUpdate(order.getId()));
     }
 
     @Test
@@ -169,32 +146,9 @@ class JpaOrderRepositoryClientOrderTest {
         RoutingId routingId = RoutingId.fromClientOrderId(order.getId());
         order.assignRoutingId(routingId);
         repository.saveNewClientOrder(order);
-        CountDownLatch written = new CountDownLatch(1);
-        CountDownLatch commit = new CountDownLatch(1);
-        Future<?> writer = otherTransaction.submit(() -> transaction.executeWithoutResult(status -> {
-            MoneyMarketOrder mine = repository.findByIdForUpdate(order.getId()).orElseThrow();
-            mine.propagateCancelFromHub(Instant.now());
-            repository.save(mine);
-            springDataRepository.flush();
-            written.countDown();
-            await(commit);
-        }));
-        await(written);
 
-        ExecutorService reader = Executors.newSingleThreadExecutor();
-        try {
-            Future<OrderStatus> read = reader.submit(() -> transaction.execute(status ->
-                    repository.findRoutedClientOrderByRoutingIdForUpdate(routingId).orElseThrow().getStatus()));
-            assertThatThrownBy(() -> read.get(STILL_BLOCKED_AFTER_MS, TimeUnit.MILLISECONDS))
-                    .isInstanceOf(TimeoutException.class);
-            commit.countDown();
-
-            assertThat(read.get(5, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
-            writer.get(5, TimeUnit.SECONDS);
-        } finally {
-            commit.countDown();
-            reader.shutdownNow();
-        }
+        assertWaitsForAConcurrentCancel(
+                order.getId(), () -> repository.findRoutedClientOrderByRoutingIdForUpdate(routingId));
     }
 
     @Test
@@ -234,6 +188,37 @@ class JpaOrderRepositoryClientOrderTest {
 
     private Optional<MoneyMarketOrder> lockedClientRead(RoutingId routingId) {
         return transaction.execute(status -> repository.findRoutedClientOrderByRoutingIdForUpdate(routingId));
+    }
+
+    /** Cancels the order in a transaction held open: the locked read must wait for it, then see the cancel. */
+    private void assertWaitsForAConcurrentCancel(UUID orderId, Supplier<Optional<MoneyMarketOrder>> lockedRead)
+            throws Exception {
+        CountDownLatch written = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        Future<?> writer = otherTransaction.submit(() -> transaction.executeWithoutResult(status -> {
+            MoneyMarketOrder mine = repository.findByIdForUpdate(orderId).orElseThrow();
+            mine.propagateCancelFromHub(Instant.now());
+            repository.save(mine);
+            springDataRepository.flush();
+            written.countDown();
+            await(commit);
+        }));
+        await(written);
+
+        ExecutorService reader = Executors.newSingleThreadExecutor();
+        try {
+            Future<OrderStatus> read = reader.submit(
+                    () -> transaction.execute(status -> lockedRead.get().orElseThrow().getStatus()));
+            assertThatThrownBy(() -> read.get(STILL_BLOCKED_AFTER_MS, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(TimeoutException.class);
+            commit.countDown();
+
+            assertThat(read.get(5, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+            writer.get(5, TimeUnit.SECONDS);
+        } finally {
+            commit.countDown();
+            reader.shutdownNow();
+        }
     }
 
     private static void await(CountDownLatch latch) {
