@@ -7,8 +7,9 @@ import com.mmx.order.domain.model.LegalEntityCode;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Transaction boundary for the hub's leg-A accept: the hub-side order and its leg-B {@code ACCEPTED} outbox row
- * (a {@code MANDATORY} write) commit or roll back together. Registered by
+ * Transaction boundary for the hub's leg-A accept: the decision, the hub-side order and its leg-B
+ * {@code ACCEPTED} outbox row commit or roll back together (the decision and outbox writes are
+ * {@code MANDATORY}). A refusal commits its decision alone. Registered by
  * {@link CrossOrgRoutingModuleConfiguration} only on a hub deployment.
  */
 public class TransactionalAcceptRoutedHubOrderUseCase implements AcceptRoutedHubOrderUseCase {

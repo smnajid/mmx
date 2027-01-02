@@ -32,13 +32,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Verifies the persistence-adapter translation seam required by cross-org routed-hub idempotency:
+ * Verifies the persistence-adapter translation seam for the routed hub-side order's unique index:
  * a {@link DataIntegrityViolationException} raised by the underlying Spring Data repository during
- * a routed hub-side order insert is translated into the domain {@link DuplicateRoutedHubOrderException}
- * so the application layer (framework-free) can catch it.
+ * a routed hub-side order insert is translated into the domain {@link DuplicateRoutedHubOrderException}.
  *
- * <p>Spec: {@code order-routing} — cross-boundary correlation and idempotency (design D5: the partial
- * unique index is authoritative; the adapter translates; the use case catches).
+ * <p>Spec: {@code order-routing} — cross-boundary correlation and idempotency. The hub's one decision per
+ * routed order is what deduplicates; the index is only a last safeguard, and nothing catches the exception.
  *
  * <p>The composite partial unique index itself is integration-tested in
  * {@code CrossOrgRoutingPartialUniqueIndexTest}; this test pins the translation seam in isolation.

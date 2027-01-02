@@ -84,10 +84,10 @@ public final class AcceptRoutedHubOrderService implements AcceptRoutedHubOrderUs
 
         // Before any validation: a later reference data change must not turn an order the hub already holds into a
         // refusal. This also answers for orders accepted before decisions were recorded.
-        if (orderRepository
-                .findHubOrderByOriginatingAndRoutingId(provenOriginatingLegalEntityCode, request.routingId())
-                .isPresent()) {
-            return new RemoteRoutingResponse.Accept(clock.now());
+        Optional<MoneyMarketOrder> held = orderRepository.findHubOrderByOriginatingAndRoutingId(
+                provenOriginatingLegalEntityCode, request.routingId());
+        if (held.isPresent()) {
+            return new RemoteRoutingResponse.Accept(held.get().getCreatedAt());
         }
 
         // Only this hub's own native institutions can be traded on leg A (never another LegalEntity's row).

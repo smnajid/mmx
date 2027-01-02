@@ -54,9 +54,10 @@ public sealed interface RemoteRoutingResponse permits RemoteRoutingResponse.Acce
     }
 
     /**
-     * Routing-failure reject: grant/currency/tenor invalid at the hub's
-     * {@code AcceptRoutedHubOrderUseCase}. No hub-side order is created, no leg-B event is emitted;
-     * the HTTP reject response closes {@code Received→Rejected} on the client-side order directly.
+     * Routing-failure reject by the hub's {@code AcceptRoutedHubOrderUseCase}: passed value date, unknown
+     * institution, closed to new business, missing hub counterparty account, or grant. No hub-side order is
+     * created, no leg-B event is emitted; the HTTP reject response closes {@code Received→Rejected} on the
+     * client-side order directly.
      */
     record Reject(String reason) implements RemoteRoutingResponse {
         public Reject {

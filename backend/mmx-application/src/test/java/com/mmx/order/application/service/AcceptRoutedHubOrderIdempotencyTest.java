@@ -36,6 +36,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -159,13 +160,15 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
     @Test
     void aRepeatOfAnAcceptedOrder_isAcceptedAfterItsValueDate() {
+        MoneyMarketOrder existing = hubOrder();
         lenient().when(clock.today()).thenReturn(TODAY.plusDays(6));
+        lenient().when(clock.now()).thenReturn(existing.getCreatedAt().plus(Duration.ofDays(6)));
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
-                .thenReturn(Optional.of(hubOrder()));
+                .thenReturn(Optional.of(existing));
 
         RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
 
-        assertThat(response.isAccepted()).isTrue();
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Accept(existing.getCreatedAt()));
         verify(orderRepository, never()).save(any());
         verifyNoInteractions(routingOutcomeOutbox);
     }
@@ -202,7 +205,7 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
     @Test
     void legARetry_orderAlreadyPersisted_returnsAcceptWithoutSavingOrRescheduling() {
-        MoneyMarketOrder existing = org.mockito.Mockito.mock(MoneyMarketOrder.class);
+        MoneyMarketOrder existing = hubOrder();
         when(orderRepository.findHubOrderByOriginatingAndRoutingId(CLIENT_LE, ROUTING_ID))
                 .thenReturn(Optional.of(existing));
 
@@ -210,7 +213,7 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
         // A flush-time unique violation would mark the caller's transaction rollback-only, so a plain retry
         // must be answered from a read, never by provoking the collision.
-        assertThat(response.isAccepted()).isTrue();
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Accept(existing.getCreatedAt()));
         assertThat(decisions.recorded()).isEmpty();
         verify(orderRepository, never()).save(any());
         verify(routingOutcomeOutbox, never()).scheduleAccepted(any(), any());
@@ -247,7 +250,7 @@ class AcceptRoutedHubOrderIdempotencyTest {
 
         RemoteRoutingResponse response = subject.accept(termRequest(), CLIENT_LE);
 
-        assertThat(response.isAccepted()).isTrue();
+        assertThat(response).isEqualTo(new RemoteRoutingResponse.Accept(existing.getCreatedAt()));
         assertThat(existing.getStatus()).isEqualTo(terminal);
         verify(orderRepository, never()).save(any());
         verifyNoInteractions(routingOutcomeOutbox);
