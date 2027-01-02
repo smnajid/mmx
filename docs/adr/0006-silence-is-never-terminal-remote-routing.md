@@ -6,6 +6,8 @@ In cross-Organisation routing (Leg A / Leg B), the client deployment sends the r
 
 The client deployment commits the client-side order as `Received`, with its routing id, together with the Leg A request, **before** it calls the hub, and then sends one request synchronously. **The stored request owns resending**: until the hub accepts or refuses it, or a Leg B outcome moves the order out of `Received`, the `LegAResendRelay` sends it again after 15, 30 and then every 60 seconds (defaults), without limit. A Leg A answer is applied only while the order is still `Received`, so Leg B takes precedence.
 
+**The hub gives one durable decision per routed order**, accept or refusal with its reason, keyed by `(originatingLegalEntityCode, routingId)` and enforced by the database. Every later or simultaneous request gets that decision, so resending is safe. Only `200` (accept) and `422` (refusal) are decisions; `400`, `401`, `403` and `5xx` are not remembered. A refusal is final: Portfolio Management submits a new order under a new `externalOrderReference`, and Leg B never revives the refused one.
+
 **The gateway owns the circuit breaker and the operational signal**: `ResilientRemoteRoutingGateway` wraps the REST adapter, makes at most one call per send, and throws `RemoteRoutingCircuitOpenException` or `RemoteRoutingTransientFailureException` when there is no answer. The order is then left `Received`, not `Rejected`. The operational signal (circuit-open alert, emitted at each reopening) is the ops team's call to action, not a domain-level rejection. This mirrors the Leg B contract: a missing Kafka event is never interpreted as a negative outcome — the client-side order simply waits.
 
 ## Considered options

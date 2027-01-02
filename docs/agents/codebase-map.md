@@ -160,6 +160,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 
 - **Orders:** `DeskOrderQueryService`, `AssignmentService`, `ExecuteOrderService`, `OrderLifecycleService`, `UpdateOrderService`, `IntakeService`, `ListLiveContractsService`, …
 - **Cross-org leg A (client side):** `RemoteRoutedOrderIntake` saves the order and its request, `LegAHandshake` sends once and applies the answer, `ResendLegAService` (`ResendLegAUseCase`) resends. Out-ports `LegARequestOutbox`, `UnitOfWork` (services open their own transactions; nested calls join).
+- **Cross-org hub side and leg B:** `AcceptRoutedHubOrderService` keeps one decision per routed order (out-port `RoutedOrderDecisions`, adapter `JpaRoutedOrderDecisions`, hub only); `ApplyRemoteOrderOutcomeService` (client side) applies leg B under a row lock.
 - **Client order view:** `ClientOrderQueryService` (port `ClientOrderQueries`; `OrderRepository.findClientOrders`, paged by created_at desc; CLIENT_REPRESENTATIVE only); awaiting-hub thresholds via `HubResponsePolicyQuery` (`HubResponsePolicyService`; `mmx.routing.awaiting-hub.*`)
 - **Identity:** `ResolveUserScopeService`, `ReScopeService`, `ListHeldScopesService` (`ListHeldScopesUseCase`/`HeldScopes`); port `ScopeContextProvider`. Package-private helpers: `OrganisationScopes` (filters scopes to this deployment's Organisation), `DeskRoleGuard` (Trader-only desk reads + assign/unassign/execute/cancel/reject; forbidden = `UnauthorizedUserException` → 403 `UNAUTHORIZED_TRADER`)
 - **On-call rates:** `AddOnCallRateService`, `ConfirmOnCallRateService`, `ListOnCallRateSegmentsService`, `CancelOnCallRateService`, …
@@ -190,6 +191,7 @@ Implements generated `*Api` interfaces from OpenAPI (under `adapter/in/rest/gene
 | V22 | `global_account` |
 | V27 | institution counterparty accounts + `version`, onboarded-institution unique index (hub FKs dropped), order `counterparty_account`/`client_counterparty_account` snapshots, `client_institution_enablement`, `institution_export_outbox` |
 | V29 | `leg_a_request_outbox` (client-side leg-A requests awaiting an answer) |
+| V30 | `routed_order_decision` (hub: one accept or refusal per originating LegalEntity and routing id) |
 
 ### Tests (backend)
 

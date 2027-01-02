@@ -70,11 +70,11 @@ Where a test is first red only because something does not compile, also show tha
 
 ## 5. Docs (docs-keeper)
 
-- [ ] 5.1 **[docs]** Amend `docs/adr/0006-*.md`: the hub gives one durable decision per routed order, a refusal is final, and only `200` and `422` are decisions. In `docs/adr/0007-*.md`, the hub validates the value date besides the grant; also correct the claim that it checks "currency managed-ness", which the code does not do. Verify with `scripts/check-doc-refs.sh`
-- [ ] 5.2 **[docs]** Update the `CONTEXT.md` entries **Cancelled / Rejected** (a routing failure is final; passed value date as a cause), **ValueDate** (the hub refuses a routed order once it has passed), **Routing id** (one decision, accept or refusal), **Leg A** (the decision is committed before the answer) and **Leg B** (row lock; never revives a refused order)
-- [ ] 5.3 **[docs]** Update `docs/agents/codebase-map.md` (V30, `RoutedOrderDecisions`), `.serena/memories/backend/core.md` (the insert decides, and why an exception would not work; the locked read must be the first read of the order in the transaction) and the row "Constraint, not read-check" in `docs/playbook/engineering-practices.md` (`ON CONFLICT DO NOTHING` instead of catching the violation). Verify with `scripts/check-doc-refs.sh`
+- [x] 5.1 **[docs]** Amend `docs/adr/0006-*.md`: the hub gives one durable decision per routed order, a refusal is final, and only `200` and `422` are decisions. In `docs/adr/0007-*.md`, the hub validates the value date besides the grant; also correct the claim that it checks "currency managed-ness", which the code does not do. Verify with `scripts/check-doc-refs.sh`
+- [x] 5.2 **[docs]** Update the `CONTEXT.md` entries **Cancelled / Rejected** (a routing failure is final; passed value date as a cause), **ValueDate** (the hub refuses a routed order once it has passed), **Routing id** (one decision, accept or refusal), **Leg A** (the decision is committed before the answer) and **Leg B** (row lock; never revives a refused order)
+- [x] 5.3 **[docs]** Update `docs/agents/codebase-map.md` (V30, `RoutedOrderDecisions`), `.serena/memories/backend/core.md` (the insert decides, and why an exception would not work; the locked read must be the first read of the order in the transaction) and the row "Constraint, not read-check" in `docs/playbook/engineering-practices.md` (`ON CONFLICT DO NOTHING` instead of catching the violation). Verify with `scripts/check-doc-refs.sh`
 
 ## 6. Final verification
 
 - [ ] 6.1 Run full `cd backend && mvn test` — all modules green
-- [ ] 6.2 Run `openspec validate --all --strict` — green
+- [x] 6.2 Run `openspec validate --all --strict` — green
