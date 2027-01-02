@@ -16,3 +16,10 @@ write committed in between is overwritten. Leg A now takes a row lock (`findById
 leg B, but leg B can still overwrite leg A. That is harmless when both agree. It matters only when leg A was refused
 while a leg B outcome for the same order arrives (see `hub-forgets-refusals.md`). Loading with the same locked read
 inside one `UnitOfWork` would close it.
+
+## Comments
+
+### 2027-01-02
+
+Leg B fixed in `hub-remembers-refusals`: locked read, check and save in one unit of work. What remains: `OrderEntity`
+still has no `@Version`, so trader desk writes (assign, update, execute, cancel, reject) can overwrite each other.
