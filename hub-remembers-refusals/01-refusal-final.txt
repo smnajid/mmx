@@ -1,0 +1,69 @@
+# Refusal is final
+
+## 2027-01-02T00:12:33.685+00:00 
+LODH POST /api/v1/session/scope  {"X-User-Id": "demo-trader"}
+{"legalEntityCode": "LOC", "role": "TRADER"}
+-> HTTP 200  {"legalEntityCode": "LOC", "role": "TRADER"}
+
+## 2027-01-02T00:12:33.716+00:00 first request, 1M not granted
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "5a81f637-413e-4bc6-ae0c-115617715cd8", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-REFUSE-1798848753", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "1M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 422  {"outcome": "REJECTED", "originatingLegalEntityCode": "CGD", "routingId": "5a81f637-413e-4bc6-ae0c-115617715cd8", "reason": "Delegated grant validation failed for (BBVA-01, CGD, EUR)"}
+
+## 2027-01-02T00:12:33.812+00:00 grant 1M
+LODH PATCH /api/v1/settings/delegated-grants/BBVA-01/CGD/EUR  {"X-User-Id": "demo-trader"}
+{"enabledTenors": ["1M", "3M"]}
+-> HTTP 200  {"hubInstitutionCode": "BBVA-01", "clientLegalEntityCode": "CGD", "currency": "EUR", "enabledTenors": ["1M", "3M"], "enabledNoticePeriods": [], "active": true}
+
+## 2027-01-02T00:12:33.834+00:00 same routing id after the grant
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "5a81f637-413e-4bc6-ae0c-115617715cd8", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-REFUSE-1798848753", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "1M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 422  {"outcome": "REJECTED", "originatingLegalEntityCode": "CGD", "routingId": "5a81f637-413e-4bc6-ae0c-115617715cd8", "reason": "Delegated grant validation failed for (BBVA-01, CGD, EUR)"}
+
+## 2027-01-02T00:12:33.861+00:00 new routing id, same terms
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "c5ad118a-e712-4bcc-8ee0-0bc01f28e991", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-FRESH-1798848753", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "1M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 200  {"outcome": "ACCEPTED", "originatingLegalEntityCode": "CGD", "routingId": "c5ad118a-e712-4bcc-8ee0-0bc01f28e991", "acceptedAt": "2027-01-02T00:12:33.847490869Z"}
+
+## 2027-01-02T00:12:33.959+00:00 restore grant to 3M
+LODH PATCH /api/v1/settings/delegated-grants/BBVA-01/CGD/EUR  {"X-User-Id": "demo-trader"}
+{"enabledTenors": ["3M"]}
+-> HTTP 200  {"hubInstitutionCode": "BBVA-01", "clientLegalEntityCode": "CGD", "currency": "EUR", "enabledTenors": ["3M"], "enabledNoticePeriods": [], "active": true}
+
+## database (mmx), routing id 5a81f637-413e-4bc6-ae0c-115617715cd8
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='5a81f637-413e-4bc6-ae0c-115617715cd8';
+ orig |              routing_id              | decision |                          reason                           |          decided_at           
+------+--------------------------------------+----------+-----------------------------------------------------------+-------------------------------
+ CGD  | 5a81f637-413e-4bc6-ae0c-115617715cd8 | REFUSED  | Delegated grant validation failed for (BBVA-01, CGD, EUR) | 2027-01-02 00:12:33.699665+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='5a81f637-413e-4bc6-ae0c-115617715cd8';
+ id | legal_entity_code | status | value_date | tenor 
+----+-------------------+--------+------------+-------
+(0 rows)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='5a81f637-413e-4bc6-ae0c-115617715cd8';
+ outcome_type | status | created_at 
+--------------+--------+------------
+(0 rows)
+
+## database (mmx), routing id c5ad118a-e712-4bcc-8ee0-0bc01f28e991
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='c5ad118a-e712-4bcc-8ee0-0bc01f28e991';
+ orig |              routing_id              | decision | reason |          decided_at           
+------+--------------------------------------+----------+--------+-------------------------------
+ CGD  | c5ad118a-e712-4bcc-8ee0-0bc01f28e991 | ACCEPTED |        | 2027-01-02 00:12:33.847491+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='c5ad118a-e712-4bcc-8ee0-0bc01f28e991';
+                  id                  | legal_entity_code |  status  | value_date | tenor 
+--------------------------------------+-------------------+----------+------------+-------
+ e16f6fd3-062e-43d4-801e-0ba894e48909 | LOC               | RECEIVED | 2027-01-04 | _1M
+(1 row)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='c5ad118a-e712-4bcc-8ee0-0bc01f28e991';
+ outcome_type |  status   |          created_at           
+--------------+-----------+-------------------------------
+ ACCEPTED     | PUBLISHED | 2027-01-02 00:12:33.854061+00
+(1 row)

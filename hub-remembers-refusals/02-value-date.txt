@@ -1,0 +1,50 @@
+# Value date
+run at 2027-01-02T00:12:35.530+00:00 (UTC date 2027-01-02)
+
+## 2027-01-02T00:12:35.563+00:00 value date = yesterday
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "fab5638f-ae7d-43e6-9c61-5ce710b9fa0e", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-PAST-1798848753", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-01", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 422  {"outcome": "REJECTED", "originatingLegalEntityCode": "CGD", "routingId": "fab5638f-ae7d-43e6-9c61-5ce710b9fa0e", "reason": "Value date 2027-01-01 has passed"}
+
+## 2027-01-02T00:12:35.591+00:00 value date = today
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "904a57b9-e0f4-424d-9e6d-244936c750b6", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-TODAY-1798848753", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-02", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 200  {"outcome": "ACCEPTED", "originatingLegalEntityCode": "CGD", "routingId": "904a57b9-e0f4-424d-9e6d-244936c750b6", "acceptedAt": "2027-01-02T00:12:35.577131046Z"}
+
+## database (mmx), routing id fab5638f-ae7d-43e6-9c61-5ce710b9fa0e
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='fab5638f-ae7d-43e6-9c61-5ce710b9fa0e';
+ orig |              routing_id              | decision |              reason              |          decided_at           
+------+--------------------------------------+----------+----------------------------------+-------------------------------
+ CGD  | fab5638f-ae7d-43e6-9c61-5ce710b9fa0e | REFUSED  | Value date 2027-01-01 has passed | 2027-01-02 00:12:35.552308+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='fab5638f-ae7d-43e6-9c61-5ce710b9fa0e';
+ id | legal_entity_code | status | value_date | tenor 
+----+-------------------+--------+------------+-------
+(0 rows)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='fab5638f-ae7d-43e6-9c61-5ce710b9fa0e';
+ outcome_type | status | created_at 
+--------------+--------+------------
+(0 rows)
+
+## database (mmx), routing id 904a57b9-e0f4-424d-9e6d-244936c750b6
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='904a57b9-e0f4-424d-9e6d-244936c750b6';
+ orig |              routing_id              | decision | reason |          decided_at           
+------+--------------------------------------+----------+--------+-------------------------------
+ CGD  | 904a57b9-e0f4-424d-9e6d-244936c750b6 | ACCEPTED |        | 2027-01-02 00:12:35.577131+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='904a57b9-e0f4-424d-9e6d-244936c750b6';
+                  id                  | legal_entity_code |  status  | value_date | tenor 
+--------------------------------------+-------------------+----------+------------+-------
+ cf239f2a-6f42-44d8-b14a-c590e2a47d6d | LOC               | RECEIVED | 2027-01-02 | _3M
+(1 row)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='904a57b9-e0f4-424d-9e6d-244936c750b6';
+ outcome_type |  status   |          created_at           
+--------------+-----------+-------------------------------
+ ACCEPTED     | PUBLISHED | 2027-01-02 00:12:35.585394+00
+(1 row)

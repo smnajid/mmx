@@ -1,0 +1,92 @@
+# Refused order resubmitted through the client
+
+## 2027-01-02T00:13:02.046+00:00 
+LODH POST /api/v1/session/scope  {"X-User-Id": "demo-trader"}
+{"legalEntityCode": "LOC", "role": "TRADER"}
+-> HTTP 200  {"legalEntityCode": "LOC", "role": "TRADER"}
+
+CGEG client enablement:
+ institution_code | currency | tenor_3m 
+------------------+----------+----------
+ BPVL-01          | EUR      | t
+(1 row)
+
+## 2027-01-02T00:13:02.238+00:00 deactivate the CGD grant at LODH
+LODH POST /api/v1/settings/delegated-grants/BP-01/CGD/EUR/deactivate  {"X-User-Id": "demo-trader"}
+-> HTTP 200  {"hubInstitutionCode": "BP-01", "clientLegalEntityCode": "CGD", "currency": "EUR", "enabledTenors": ["3M"], "enabledNoticePeriods": [], "active": false}
+
+## 2027-01-02T00:13:02.323+00:00 submit on CGEG
+CGEG POST /api/v1/orders  {"X-User-Id": "demo-trader"}
+{"externalOrderReference": "PROOF-CGEG-A-1798848782", "legalEntityCode": "CGD", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "portfolioNumber": "CGD-PM-1798848782", "currency": "EUR", "amount": 1200000, "valueDate": "2027-01-04", "institutionCode": "BPVL-01", "tenor": "3M"}
+-> HTTP 201  {"orderId": "c127d8c9-6935-4197-8d04-0ca26fa8e68a", "status": "REJECTED", "legalEntityCode": "CGD"}
+
+## CGEG order
+                  id                  |  status  | rejection_origin |                    rejection_reason                     |              routing_id              
+--------------------------------------+----------+------------------+---------------------------------------------------------+--------------------------------------
+ c127d8c9-6935-4197-8d04-0ca26fa8e68a | REJECTED | ROUTING_FAILURE  | Delegated grant validation failed for (BP-01, CGD, EUR) | c7488b8c-4093-3ea1-bc83-ffaf4999e891
+(1 row)
+
+## database (mmx), routing id c7488b8c-4093-3ea1-bc83-ffaf4999e891
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='c7488b8c-4093-3ea1-bc83-ffaf4999e891';
+ orig |              routing_id              | decision |                         reason                          |          decided_at           
+------+--------------------------------------+----------+---------------------------------------------------------+-------------------------------
+ CGD  | c7488b8c-4093-3ea1-bc83-ffaf4999e891 | REFUSED  | Delegated grant validation failed for (BP-01, CGD, EUR) | 2027-01-02 00:13:02.289895+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='c7488b8c-4093-3ea1-bc83-ffaf4999e891';
+ id | legal_entity_code | status | value_date | tenor 
+----+-------------------+--------+------------+-------
+(0 rows)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='c7488b8c-4093-3ea1-bc83-ffaf4999e891';
+ outcome_type | status | created_at 
+--------------+--------+------------
+(0 rows)
+
+## 2027-01-02T00:13:03.136+00:00 reactivate the grant
+LODH POST /api/v1/settings/delegated-grants/BP-01/CGD/EUR/reactivate  {"X-User-Id": "demo-trader"}
+-> HTTP 200  {"hubInstitutionCode": "BP-01", "clientLegalEntityCode": "CGD", "currency": "EUR", "enabledTenors": ["3M"], "enabledNoticePeriods": [], "active": true}
+
+## 2027-01-02T00:13:03.154+00:00 same externalOrderReference again
+CGEG POST /api/v1/orders  {"X-User-Id": "demo-trader"}
+{"externalOrderReference": "PROOF-CGEG-A-1798848782", "legalEntityCode": "CGD", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "portfolioNumber": "CGD-PM-1798848782", "currency": "EUR", "amount": 1200000, "valueDate": "2027-01-04", "institutionCode": "BPVL-01", "tenor": "3M"}
+-> HTTP 200  {"orderId": "c127d8c9-6935-4197-8d04-0ca26fa8e68a", "status": "REJECTED", "legalEntityCode": "CGD"}
+
+## hub totals before resubmit: 12 decisions, 40 CGD hub orders, 46 outbox rows
+## hub totals after resubmit:  12 decisions, 40 CGD hub orders, 46 outbox rows
+## CGEG leg-A request row before
+              routing_id              | status | attempts |        last_attempt_at        
+--------------------------------------+--------+----------+-------------------------------
+ c7488b8c-4093-3ea1-bc83-ffaf4999e891 | CLOSED |        1 | 2027-01-02 00:13:02.266274+00
+(1 row)
+## after
+              routing_id              | status | attempts |        last_attempt_at        
+--------------------------------------+--------+----------+-------------------------------
+ c7488b8c-4093-3ea1-bc83-ffaf4999e891 | CLOSED |        1 | 2027-01-02 00:13:02.266274+00
+(1 row)
+
+## 2027-01-02T00:13:03.516+00:00 new externalOrderReference
+CGEG POST /api/v1/orders  {"X-User-Id": "demo-trader"}
+{"externalOrderReference": "PROOF-CGEG-B-1798848782", "legalEntityCode": "CGD", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "portfolioNumber": "CGD-PM-1798848782", "currency": "EUR", "amount": 1200000, "valueDate": "2027-01-04", "institutionCode": "BPVL-01", "tenor": "3M"}
+-> HTTP 201  {"orderId": "d2b4312a-805e-485a-b725-aebd45e5eed0", "status": "ROUTED", "legalEntityCode": "CGD"}
+
+## database (mmx), routing id 31d7b38b-9885-3c88-9469-f9fda8857663
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='31d7b38b-9885-3c88-9469-f9fda8857663';
+ orig |              routing_id              | decision | reason |          decided_at           
+------+--------------------------------------+----------+--------+-------------------------------
+ CGD  | 31d7b38b-9885-3c88-9469-f9fda8857663 | ACCEPTED |        | 2027-01-02 00:13:03.483758+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='31d7b38b-9885-3c88-9469-f9fda8857663';
+                  id                  | legal_entity_code |  status  | value_date | tenor 
+--------------------------------------+-------------------+----------+------------+-------
+ bbae2182-de9f-4ff6-a9ff-ac826d2cadd5 | LOC               | RECEIVED | 2027-01-04 | _3M
+(1 row)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='31d7b38b-9885-3c88-9469-f9fda8857663';
+ outcome_type | status  |          created_at           
+--------------+---------+-------------------------------
+ ACCEPTED     | PENDING | 2027-01-02 00:13:03.491333+00
+(1 row)

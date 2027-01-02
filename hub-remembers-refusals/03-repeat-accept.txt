@@ -1,0 +1,44 @@
+# Repeat of an accepted request
+commit de8c60f
+
+## 2027-01-02T00:29:27.070+00:00 first
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "9317184c-7d7d-4c46-90f2-f1cec0b2e4b1", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-REPEAT-1798849767", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 200  {"outcome": "ACCEPTED", "originatingLegalEntityCode": "CGD", "routingId": "9317184c-7d7d-4c46-90f2-f1cec0b2e4b1", "acceptedAt": "2027-01-02T00:29:27.042162912Z"}
+
+## 2027-01-02T00:29:29.588+00:00 repeat 1
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "9317184c-7d7d-4c46-90f2-f1cec0b2e4b1", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-REPEAT-1798849767", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 200  {"outcome": "ACCEPTED", "originatingLegalEntityCode": "CGD", "routingId": "9317184c-7d7d-4c46-90f2-f1cec0b2e4b1", "acceptedAt": "2027-01-02T00:29:27.046279Z"}
+
+## 2027-01-02T00:29:32.107+00:00 repeat 2
+LODH POST /api/v1/cross-org/routed-orders  {"X-MMX-CrossOrg-Key": "***"}
+{"routingId": "9317184c-7d7d-4c46-90f2-f1cec0b2e4b1", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-REPEAT-1798849767", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+-> HTTP 200  {"outcome": "ACCEPTED", "originatingLegalEntityCode": "CGD", "routingId": "9317184c-7d7d-4c46-90f2-f1cec0b2e4b1", "acceptedAt": "2027-01-02T00:29:27.046279Z"}
+
+## accept instants
+first acceptedAt       2027-01-02T00:29:27.042162912Z
+repeat 1 acceptedAt    2027-01-02T00:29:27.046279Z
+repeat 2 acceptedAt    2027-01-02T00:29:27.046279Z
+hub order created_at   2027-01-02T00:29:27.046279Z
+decision decided_at    2027-01-02T00:29:27.042163Z
+
+## database (mmx), routing id 9317184c-7d7d-4c46-90f2-f1cec0b2e4b1
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='9317184c-7d7d-4c46-90f2-f1cec0b2e4b1';
+ orig |              routing_id              | decision | reason |          decided_at           
+------+--------------------------------------+----------+--------+-------------------------------
+ CGD  | 9317184c-7d7d-4c46-90f2-f1cec0b2e4b1 | ACCEPTED |        | 2027-01-02 00:29:27.042163+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='9317184c-7d7d-4c46-90f2-f1cec0b2e4b1';
+                  id                  | legal_entity_code |  status  | value_date | tenor 
+--------------------------------------+-------------------+----------+------------+-------
+ 70513336-e58f-4ee7-8c79-2d7a1bdc3056 | LOC               | RECEIVED | 2027-01-04 | _3M
+(1 row)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='9317184c-7d7d-4c46-90f2-f1cec0b2e4b1';
+ outcome_type |  status   |          created_at           
+--------------+-----------+-------------------------------
+ ACCEPTED     | PUBLISHED | 2027-01-02 00:29:27.051181+00
+(1 row)

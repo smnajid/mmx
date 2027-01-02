@@ -1,0 +1,68 @@
+# Simultaneous calls with one routing id (2 rounds of 8)
+commit de8c60f
+
+## round 1 2027-01-02T00:29:33.160+00:00 8 simultaneous calls, routing id f5947b8e-bd5b-476a-a335-bfddd84995b5
+{"routingId": "f5947b8e-bd5b-476a-a335-bfddd84995b5", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-BURST1-1798849767", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+call 0: sent +   6.3 ms, answer + 159.8 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.076674Z"}
+call 1: sent +   4.1 ms, answer + 162.1 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369Z"}
+call 2: sent +   5.7 ms, answer + 169.0 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369Z"}
+call 3: sent +   4.5 ms, answer + 143.6 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369408Z"}
+call 4: sent +   5.9 ms, answer + 158.6 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369Z"}
+call 5: sent +   5.0 ms, answer + 156.5 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369Z"}
+call 6: sent +   6.8 ms, answer + 162.9 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369Z"}
+call 7: sent +   4.8 ms, answer + 161.4 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"f5947b8e-bd5b-476a-a335-bfddd84995b5","acceptedAt":"2027-01-02T00:29:33.060369Z"}
+requests fully sent before the first answer arrived: 8/8
+distinct acceptedAt values: ['2027-01-02T00:29:33.060369408Z', '2027-01-02T00:29:33.060369Z', '2027-01-02T00:29:33.076674Z']
+
+## database (mmx), routing id f5947b8e-bd5b-476a-a335-bfddd84995b5
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='f5947b8e-bd5b-476a-a335-bfddd84995b5';
+ orig |              routing_id              | decision | reason |          decided_at           
+------+--------------------------------------+----------+--------+-------------------------------
+ CGD  | f5947b8e-bd5b-476a-a335-bfddd84995b5 | ACCEPTED |        | 2027-01-02 00:29:33.060369+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='f5947b8e-bd5b-476a-a335-bfddd84995b5';
+                  id                  | legal_entity_code |  status  | value_date | tenor 
+--------------------------------------+-------------------+----------+------------+-------
+ 47d00f58-9276-44b8-b178-e8827471699b | LOC               | RECEIVED | 2027-01-04 | _3M
+(1 row)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='f5947b8e-bd5b-476a-a335-bfddd84995b5';
+ outcome_type |  status   |          created_at           
+--------------+-----------+-------------------------------
+ ACCEPTED     | PUBLISHED | 2027-01-02 00:29:33.101097+00
+(1 row)
+
+## round 2 2027-01-02T00:29:33.909+00:00 8 simultaneous calls, routing id 3b22d5c5-cf0b-44d5-ae4d-6df8a6677251
+{"routingId": "3b22d5c5-cf0b-44d5-ae4d-6df8a6677251", "portfolioNumber": "CGD-LOC-001", "institutionCode": "BBVA-01", "originatingExternalOrderReference": "PROOF-BURST2-1798849767", "currency": "EUR", "amount": 1000000, "valueDate": "2027-01-04", "orderType": "TERM", "orderOperation": "SUBSCRIPTION", "tenor": "3M", "clientCounterpartyAccount": "CGD-BBVA-01-T"}
+call 0: sent +   6.7 ms, answer + 108.9 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 1: sent +   2.8 ms, answer + 107.3 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 2: sent +   1.4 ms, answer + 110.1 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 3: sent +   1.0 ms, answer + 109.3 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 4: sent +   3.0 ms, answer + 107.7 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 5: sent +   1.7 ms, answer + 110.8 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 6: sent +   1.2 ms, answer + 111.4 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847388Z"}
+call 7: sent +   0.9 ms, answer +  96.1 ms, HTTP 200 {"outcome":"ACCEPTED","originatingLegalEntityCode":"CGD","routingId":"3b22d5c5-cf0b-44d5-ae4d-6df8a6677251","acceptedAt":"2027-01-02T00:29:33.847387627Z"}
+requests fully sent before the first answer arrived: 8/8
+distinct acceptedAt values: ['2027-01-02T00:29:33.847387627Z', '2027-01-02T00:29:33.847388Z']
+
+## database (mmx), routing id 3b22d5c5-cf0b-44d5-ae4d-6df8a6677251
+
+select originating_legal_entity_code orig,routing_id,decision,reason,decided_at from routed_order_decision where routing_id='3b22d5c5-cf0b-44d5-ae4d-6df8a6677251';
+ orig |              routing_id              | decision | reason |          decided_at           
+------+--------------------------------------+----------+--------+-------------------------------
+ CGD  | 3b22d5c5-cf0b-44d5-ae4d-6df8a6677251 | ACCEPTED |        | 2027-01-02 00:29:33.847388+00
+(1 row)
+
+select id,legal_entity_code,status,value_date,tenor from money_market_order where originating_legal_entity_code='CGD' and routing_id='3b22d5c5-cf0b-44d5-ae4d-6df8a6677251';
+                  id                  | legal_entity_code |  status  | value_date | tenor 
+--------------------------------------+-------------------+----------+------------+-------
+ d9c4debd-47a0-4835-89c2-b1495fb3e634 | LOC               | RECEIVED | 2027-01-04 | _3M
+(1 row)
+
+select outcome_type,status,created_at from routing_outcome_outbox where routing_id='3b22d5c5-cf0b-44d5-ae4d-6df8a6677251';
+ outcome_type | status  |          created_at           
+--------------+---------+-------------------------------
+ ACCEPTED     | PENDING | 2027-01-02 00:29:33.884166+00
+(1 row)

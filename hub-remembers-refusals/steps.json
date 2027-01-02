@@ -1,0 +1,50 @@
+[
+ {
+  "n": 1,
+  "scenario": "Refusal is final",
+  "evidence": "01-refusal-final.txt",
+  "expected": "422; grant 200; same id 422 same reason; 1 REFUSED, 0 order, no outbox; new id 200",
+  "observed": "422 'Delegated grant validation failed for (BBVA-01, CGD, EUR)'; grant 200; repeat 422 'Delegated grant validation failed for (BBVA-01, CGD, EUR)'; refused id {'decisions': 'REFUSED', 'hub_orders': 0, 'outbox': 'none'}; new id 200 {'decisions': 'ACCEPTED', 'hub_orders': 1, 'outbox': 'ACCEPTED'}",
+  "result": "PASS"
+ },
+ {
+  "n": 2,
+  "scenario": "Passed value date refused, today accepted",
+  "evidence": "02-value-date.txt",
+  "expected": "422 naming 2027-01-01; 200 for 2027-01-02",
+  "observed": "422 Value date 2027-01-01 has passed {'decisions': 'REFUSED', 'hub_orders': 0, 'outbox': 'none'}; 200 {'decisions': 'ACCEPTED', 'hub_orders': 1, 'outbox': 'ACCEPTED'}",
+  "result": "PASS"
+ },
+ {
+  "n": 3,
+  "scenario": "Repeat of an accepted request",
+  "evidence": "03-repeat-accept.txt",
+  "expected": "3x200; repeats' acceptedAt identical and equal to created_at; 1 order, 1 ACCEPTED outbox, 1 decision",
+  "observed": "[200, 200, 200]; acceptedAt ['2027-01-02T00:29:27.042162912Z', '2027-01-02T00:29:27.046279Z', '2027-01-02T00:29:27.046279Z']; created_at 2027-01-02T00:29:27.046279Z; decided_at 2027-01-02T00:29:27.042163Z; {'decisions': 'ACCEPTED', 'hub_orders': 1, 'outbox': 'ACCEPTED'}",
+  "result": "PASS"
+ },
+ {
+  "n": 4,
+  "scenario": "Eight simultaneous calls",
+  "evidence": "04-concurrent.txt",
+  "expected": "all 200; 1 order, 1 ACCEPTED outbox",
+  "observed": "round 1: 8x200, in flight 8/8, 3 distinct acceptedAt, {'decisions': 'ACCEPTED', 'hub_orders': 1, 'outbox': 'ACCEPTED'}; round 2: 8x200, in flight 8/8, 2 distinct acceptedAt, {'decisions': 'ACCEPTED', 'hub_orders': 1, 'outbox': 'ACCEPTED'}",
+  "result": "PASS"
+ },
+ {
+  "n": 5,
+  "scenario": "Refused order resubmitted through the client",
+  "evidence": "05-refused-resubmit.txt",
+  "expected": "REJECTED; hub REFUSED row; resubmit 200 same id REJECTED, hub unchanged; new reference ROUTED",
+  "observed": "201 REJECTED; hub 'REFUSED | Delegated grant validation failed for (BP-01, CGD, EUR) | 2027-01-02 00:13:02.289895+00'; resubmit 200 same id=True REJECTED; hub 12 decisions, 40 CGD hub orders, 46 outbox rows -> 12 decisions, 40 CGD hub orders, 46 outbox rows; new 201 ROUTED",
+  "result": "PASS"
+ },
+ {
+  "n": 6,
+  "scenario": "Normal flow, intake to EXECUTED",
+  "evidence": "06-smoke.txt",
+  "expected": "smoke exit 0; EXECUTED on both sides",
+  "observed": "exit 0; hub and client orders EXECUTED at 3.55; one ACCEPTED decision; ACCEPTED and EXECUTED outbox rows PUBLISHED",
+  "result": "PASS"
+ }
+]

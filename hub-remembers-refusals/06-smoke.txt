@@ -1,0 +1,43 @@
+# 2027-01-02T00:29:21Z  commit de8c60f  INSTITUTION_CODE=BP-01 ./scripts/cross-org-smoke.sh
+[smoke] both deployments healthy
+[smoke] currency EUR already managed on LODH
+[smoke] hub institution for the flow: BP-01
+[smoke] delegated grant BP-01→CGD/EUR already active on LODH
+[smoke] LOC counterparty accounts set on BP-01
+[smoke] CGEG reads the LODH grant live — BP-01 is a granted institution for CGD
+[smoke] CGD counterparty accounts set on BPVL-01
+[smoke] client enablement EUR/3M switched on for BPVL-01
+[smoke] CGEG order-creation API offers EUR/3M on BPVL-01 at 1.0% (rate read live from LODH)
+[smoke] CGEG intake CGEG-SMOKE-1798849761 → client-side order f9419425-cc52-45f7-a75c-86f8e9ddf279 is ROUTED (Leg A accepted by LODH)
+[smoke] hub-side order aebf7336-17a2-4370-bd98-6c39a9b4ec9c on LODH desk (Received)
+[smoke] LODH trader assigned + executed hub-side order aebf7336-17a2-4370-bd98-6c39a9b4ec9c (rate 3.55%)
+[smoke] polling CGEG for Leg-B EXECUTED outcome.
+[smoke] client-side order f9419425-cc52-45f7-a75c-86f8e9ddf279 is EXECUTED on CGEG (Leg B outcome applied)
+[smoke] order flow CGD@CGEG → LOC@LODH verified end-to-end
+exit=0
+
+== psql -d mmx: orders created by this run
+                  id                  | le  |  status  |              routing_id              | orig | executed_rate 
+--------------------------------------+-----+----------+--------------------------------------+------+---------------
+ aebf7336-17a2-4370-bd98-6c39a9b4ec9c | LOC | EXECUTED | 7750ce83-4676-3d15-82ff-425a1ca605bd | CGD  |    3.55000000
+(1 row)
+
+
+== psql -d mmx_cgeg: orders created by this run
+                  id                  | le  |  status  |              routing_id              | orig | executed_rate 
+--------------------------------------+-----+----------+--------------------------------------+------+---------------
+ f9419425-cc52-45f7-a75c-86f8e9ddf279 | CGD | EXECUTED | 7750ce83-4676-3d15-82ff-425a1ca605bd |      |    3.55000000
+(1 row)
+
+== psql -d mmx: decision and leg-B outbox
+ originating_legal_entity_code |              routing_id              | decision | reason |          decided_at           
+-------------------------------+--------------------------------------+----------+--------+-------------------------------
+ CGD                           | 7750ce83-4676-3d15-82ff-425a1ca605bd | ACCEPTED |        | 2027-01-02 00:29:23.784148+00
+(1 row)
+
+              routing_id              | outcome_type |  status   
+--------------------------------------+--------------+-----------
+ 7750ce83-4676-3d15-82ff-425a1ca605bd | ACCEPTED     | PUBLISHED
+ 7750ce83-4676-3d15-82ff-425a1ca605bd | EXECUTED     | PUBLISHED
+(2 rows)
+
